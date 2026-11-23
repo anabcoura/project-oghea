@@ -1,0 +1,17 @@
+# Backend
+.venv/
+__pycache__/
+*.pyc
+
+# Frontend
+node_modules/
+dist/
+
+# Segredos
+.env
+.env.*
+!.env.example
+
+# DB e Docker
+*.db
+postgres_data/

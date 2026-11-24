@@ -1,0 +1,650 @@
+/* ==========================================================================
+   AOL Instant Messenger 5.5 (AIM) - Interface Clássica Windows XP
+   ========================================================================== */
+
+.aim5-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  margin: -10px;
+  background: #ece9d8;
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 11px;
+  color: #000000;
+  position: relative;
+}
+
+.aim5-warn-modal-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+}
+
+.aim5-warn-dialog {
+  width: 340px;
+  box-shadow: 3px 5px 14px rgba(0, 0, 0, 0.5);
+}
+
+.aim5-warn-dialog-body {
+  padding: 12px;
+  font-size: 11px;
+}
+
+.aim5-buddy-warn-tag {
+  font-weight: bold;
+  font-size: 10px;
+}
+
+.aim5-mute-banner {
+  height: 58px;
+  background: #fff0f0;
+  border: 2px inset #cc0000;
+  color: #990000;
+  font-weight: bold;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+}
+
+/* Barra de Menu Superior (My AIM | People | Insert | Help) */
+.aim5-menubar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 3px 8px;
+  background: #ece9d8;
+  border-bottom: 1px solid #aca899;
+  user-select: none;
+}
+
+.aim5-menu-item {
+  cursor: pointer;
+  padding: 1px 4px;
+}
+
+.aim5-menu-item:hover {
+  background: #316ac5;
+  color: #ffffff;
+}
+
+.aim5-menubar-user {
+  margin-left: auto;
+  color: #333333;
+  font-size: 11px;
+}
+
+/* Corpo Principal dividido em Buddy List (Esquerda) e IM Window (Direita) */
+.aim5-workspace {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  min-height: 0;
+}
+
+/* ==========================================================================
+   COLUNA ESQUERDA: AIM Buddy List
+   ========================================================================== */
+
+.aim5-buddylist-pane {
+  width: 205px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #ece9d8;
+  border: 1px solid #aca899;
+  padding: 4px;
+}
+
+/* Banner Amarelo e Azul Clássico do AIM */
+.aim5-logo-banner {
+  height: 50px;
+  background: linear-gradient(90deg, #003399 0%, #1d56c2 62%, #ffcc00 100%);
+  border: 2px inset #d4d0c8;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  color: #ffffff;
+}
+
+.aim5-running-man {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  filter: drop-shadow(1px 2px 2px rgba(0, 0, 0, 0.55));
+}
+
+.aim5-banner-brand {
+  font-size: 18px;
+  font-weight: bold;
+  font-style: italic;
+  letter-spacing: 1px;
+  color: #ffcc00;
+  text-shadow: 1px 1px 2px #000000;
+  line-height: 1;
+}
+
+.aim5-banner-sub {
+  font-size: 9px;
+  color: #ffffff;
+  text-shadow: 1px 1px 1px #000000;
+}
+
+.aim5-master-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #d8e4f8;
+  border: 1px solid #7f9db9;
+  padding: 3px 5px;
+  font-size: 10px;
+}
+
+.aim5-master-bar label {
+  font-weight: bold;
+  color: #003399;
+  white-space: nowrap;
+}
+
+.aim5-master-bar select {
+  flex: 1;
+  font-size: 11px;
+  height: 19px;
+}
+
+/* Abas Online / List Setup da Buddy List */
+.aim5-buddy-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid #aca899;
+  padding-top: 2px;
+}
+
+.aim5-tab-btn {
+  flex: 1;
+  min-width: unset !important;
+  padding: 3px 6px !important;
+  font-size: 11px;
+  background: #dedad0 !important;
+  border: 1px solid #aca899 !important;
+  border-bottom: none !important;
+  border-radius: 3px 3px 0 0 !important;
+  cursor: pointer;
+}
+
+.aim5-tab-btn.active {
+  background: #ffffff !important;
+  font-weight: bold;
+}
+
+/* Lista Branca 3D de Contatos */
+.aim5-buddy-listbox {
+  flex: 1;
+  background: #ffffff;
+  border: 2px inset #d4d0c8;
+  padding: 4px;
+  overflow-y: auto;
+  user-select: none;
+}
+
+.aim5-group-header {
+  font-weight: bold;
+  color: #000000;
+  padding: 2px 2px;
+  font-size: 11px;
+}
+
+.aim5-group-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 12px;
+}
+
+.aim5-buddy-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.aim5-buddy-row:hover {
+  background: #eef4ff;
+}
+
+.aim5-buddy-row.selected {
+  background: #0a246a;
+  color: #ffffff;
+}
+
+.aim5-buddy-row.offline {
+  color: #777777;
+  font-style: italic;
+}
+
+.aim5-buddy-row.offline.selected {
+  color: #ffffff;
+}
+
+.aim5-mini-runner {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+
+.aim5-mini-runner.grayscale {
+  filter: grayscale(100%) opacity(0.5);
+}
+
+.aim5-buddy-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aim5-unread-pill {
+  background: #cc0000;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: bold;
+  padding: 0 4px;
+  border-radius: 6px;
+}
+
+/* Dock Inferior de Botões Quadrados da Buddy List (IM | Get Info | My Profile) */
+.aim5-dock-bar {
+  display: flex;
+  gap: 3px;
+  padding-top: 2px;
+  border-top: 1px solid #ffffff;
+}
+
+.aim5-dock-btn {
+  flex: 1;
+  min-width: unset !important;
+  height: 44px;
+  padding: 2px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.aim5-dock-btn.pressed {
+  background: #d4d0c8 !important;
+  font-weight: bold;
+}
+
+.aim5-dock-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+/* ==========================================================================
+   COLUNA DIREITA: AIM Instant Message (IM) Window
+   ========================================================================== */
+
+.aim5-im-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  background: #ece9d8;
+  border: 1px solid #aca899;
+  padding: 5px;
+}
+
+.aim5-im-topstrip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.aim5-im-partner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 2px 4px;
+  background: #dedad0;
+  border: 1px inset #d4d0c8;
+}
+
+.aim5-away-banner {
+  font-size: 11px;
+  padding: 3px 6px;
+  border: 1px inset #d4d0c8;
+}
+
+/* Caixa Branca 3D de Mensagens do AIM */
+.aim5-im-transcript {
+  flex: 1;
+  background: #ffffff;
+  border: 2px inset #d4d0c8;
+  padding: 6px 8px;
+  overflow-y: auto;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.aim5-msg-row {
+  margin-bottom: 4px;
+  word-wrap: break-word;
+}
+
+.aim5-msg-author {
+  font-weight: bold;
+  font-family: Arial, sans-serif;
+}
+
+/* Cores exatas do AIM 5.5: Vermelho para quem envia, Azul para o amigo */
+.aim5-msg-author.self {
+  color: #cc0000;
+}
+
+.aim5-msg-author.buddy {
+  color: #0000ff;
+}
+
+.aim5-msg-time {
+  font-weight: normal;
+  font-size: 10px;
+}
+
+.aim5-typing-line {
+  color: #666666;
+  font-style: italic;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.aim5-im-empty {
+  color: #666666;
+  font-style: italic;
+  font-size: 11px;
+}
+
+/* Barra Central de Formatação do AIM 5.5 (A azul, A fundo, B, I, U, Fonte) */
+.aim5-format-ribbon {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  background: #ece9d8;
+  border-top: 1px solid #ffffff;
+  border-bottom: 1px solid #aca899;
+}
+
+.aim5-ribbon-color {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  border: 1px solid #aca899;
+  background: #f5f4ea;
+  cursor: pointer;
+}
+
+.aim5-ribbon-color:hover {
+  border-color: #316ac5;
+}
+
+.aim5-ribbon-color input[type="color"] {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.aim5-ribbon-a-fg {
+  font-family: "Times New Roman", serif;
+  font-weight: bold;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.aim5-ribbon-a-bg {
+  font-family: "Times New Roman", serif;
+  font-weight: bold;
+  font-size: 13px;
+  padding: 1px 4px;
+  line-height: 1;
+}
+
+.aim5-ribbon-btn {
+  min-width: unset !important;
+  width: 24px;
+  height: 22px;
+  padding: 0 !important;
+  font-family: "Times New Roman", serif;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aim5-ribbon-btn.active {
+  background: #d4d0c8 !important;
+  border: 1px inset #aca899 !important;
+}
+
+.aim5-ribbon-sep {
+  width: 1px;
+  height: 18px;
+  background: #aca899;
+  border-right: 1px solid #ffffff;
+  margin: 0 3px;
+}
+
+.aim5-font-dropdown {
+  height: 21px;
+  font-size: 11px;
+  min-width: 120px;
+}
+
+/* Caixa Branca 3D de Digitação do AIM */
+.aim5-im-input {
+  height: 58px;
+  resize: none;
+  border: 2px inset #d4d0c8;
+  padding: 5px 7px;
+  font-size: 12px;
+  background: #ffffff;
+}
+
+.aim5-im-input:focus {
+  outline: none;
+}
+
+/* Barra Inferior de Botões Quadrados da Janela IM (Get Info | My Profile | Clear ... Send) */
+.aim5-im-bottombar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 2px;
+  border-top: 1px solid #ffffff;
+}
+
+.aim5-im-bottom-left {
+  display: flex;
+  gap: 4px;
+}
+
+.aim5-action-tile {
+  min-width: 56px !important;
+  height: 44px;
+  padding: 3px 6px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.aim5-action-tile img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.aim5-send-tile {
+  min-width: 68px !important;
+  font-weight: bold;
+}
+
+.aim5-send-tile img {
+  width: 22px;
+  height: 22px;
+}
+
+/* ==========================================================================
+   Janela "Get Buddy Info" & Editor de Perfil AIM
+   ========================================================================== */
+
+.aim5-info-dialog {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.aim5-dialog-title {
+  background: #0a246a;
+  color: #ffffff;
+  font-weight: bold;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.aim5-buddyinfo-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #ffffff;
+  border: 2px inset #d4d0c8;
+  padding: 6px 8px;
+}
+
+.aim5-buddyinfo-icon {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border: 1px solid #aca899;
+  padding: 2px;
+  background: #ece9d8;
+}
+
+.aim5-buddyinfo-table {
+  font-size: 11px;
+  border-collapse: collapse;
+}
+
+.aim5-buddyinfo-table td {
+  padding: 1px 6px;
+}
+
+.aim5-td-label {
+  color: #555555;
+  text-align: right;
+  font-weight: bold;
+}
+
+.aim5-html-profile-label {
+  font-weight: bold;
+  font-size: 11px;
+}
+
+.aim5-html-profile-box {
+  flex: 1;
+  border: 2px inset #d4d0c8;
+  padding: 8px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.aim5-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.aim5-style-customizer-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #dedad0;
+  border: 1px inset #d4d0c8;
+  padding: 4px 8px;
+}
+
+.aim5-color-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aim5-color-picker-item input[type="color"] {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #7f9db9;
+  cursor: pointer;
+}
+
+.aim5-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.aim5-preset-row button {
+  min-width: unset !important;
+  padding: 2px 6px !important;
+  font-size: 10px;
+}
+
+.aim5-profile-form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.aim5-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aim5-form-group input,
+.aim5-form-group textarea {
+  border: 2px inset #d4d0c8;
+  font-size: 11px;
+}

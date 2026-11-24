@@ -1,0 +1,462 @@
+/* ==========================================================================
+   Área de Trabalho do Windows XP Luna (Bliss Wallpaper Original + Ícones PNG)
+   ========================================================================== */
+
+.xp-desktop {
+  width: 100vw;
+  height: 100vh;
+  position: relative;
+  overflow: hidden;
+  background: url("/xp/bliss.jpg") no-repeat center center fixed;
+  background-size: cover;
+  user-select: none;
+}
+
+.xp-desktop-icons {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 16px;
+  max-height: calc(100vh - 45px);
+  width: fit-content;
+}
+
+.xp-desktop-icon {
+  width: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 1px dotted transparent !important;
+  border-radius: 2px;
+  color: white;
+  cursor: pointer;
+  text-align: center;
+  min-width: unset !important;
+}
+
+.xp-desktop-icon:hover {
+  background: rgba(11, 97, 255, 0.28) !important;
+  border-color: rgba(255, 255, 255, 0.65) !important;
+}
+
+.xp-desktop-icon:active,
+.xp-desktop-icon:focus {
+  background: rgba(11, 56, 156, 0.58) !important;
+  border: 1px dotted #ffffff !important;
+  outline: none !important;
+}
+
+.xp-desktop-icon-glyph {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(1px 2px 2px rgba(0, 0, 0, 0.45));
+}
+
+.xp-desktop-icon-label {
+  font-family: Tahoma, Verdana, sans-serif;
+  font-size: 11px;
+  line-height: 1.2;
+  color: #ffffff;
+  text-shadow:
+    1px 1px 1px #000000,
+    0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+/* ==========================================================================
+   Ajustes da Moldura de Janela (xp.css + Flex Layout)
+   ========================================================================== */
+
+.xp-window-frame {
+  box-shadow: 2px 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.xp-window-content {
+  flex: 1;
+  overflow: auto;
+  margin: 0 !important;
+  padding: 10px;
+  background: var(--xp-window-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Barra de ferramentas real do Internet Explorer 6 */
+.ie6-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: #ece9d8;
+  border-bottom: 1px solid #aca899;
+  margin: -10px -10px 8px -10px;
+}
+
+.ie6-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px !important;
+  min-width: unset !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 1px solid transparent !important;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ie6-nav-btn:hover {
+  border-color: #aca899 !important;
+  background: #f5f4ea !important;
+}
+
+.ie6-nav-btn img {
+  width: 20px;
+  height: 20px;
+}
+
+/* ==========================================================================
+   Barra de Tarefas Original do Windows XP Luna (30px)
+   ========================================================================== */
+
+.xp-taskbar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 30px;
+  background: linear-gradient(
+    to bottom,
+    #1f2f86 0,
+    #3165c4 3%,
+    #3682e5 6%,
+    #4490e6 10%,
+    #3883e5 12%,
+    #2b71e0 15%,
+    #2663da 18%,
+    #235bd6 20%,
+    #2258d5 23%,
+    #2157d6 38%,
+    #245ddb 54%,
+    #2562df 86%,
+    #245fdc 89%,
+    #2158d4 92%,
+    #1d4ec0 95%,
+    #1941a5 98%
+  );
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 9999;
+}
+
+.xp-start-img-btn {
+  height: 30px;
+  margin-right: 8px;
+  cursor: pointer;
+  display: block;
+}
+
+.xp-start-img-btn:hover {
+  filter: brightness(106%);
+}
+
+.xp-start-img-btn.active {
+  filter: brightness(88%);
+}
+
+.xp-taskbar-windows {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+  height: 100%;
+  overflow-x: auto;
+}
+
+.xp-taskbar-tab {
+  height: 22px;
+  max-width: 165px;
+  min-width: 115px;
+  padding: 0 8px !important;
+  background: #3c81f3 !important;
+  box-shadow:
+    inset -1px 0px rgba(0, 0, 0, 0.3),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.25) !important;
+  border: none !important;
+  border-radius: 2px !important;
+  color: white !important;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.xp-taskbar-tab:hover {
+  background: #53a3ff !important;
+}
+
+.xp-taskbar-tab.active {
+  background: #1e52b7 !important;
+  box-shadow:
+    inset 0 0 1px 1px rgba(0, 0, 0, 0.25),
+    inset 1px 0 1px rgba(0, 0, 0, 0.7) !important;
+  font-weight: bold;
+}
+
+.xp-taskbar-tab-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xp-system-tray {
+  height: 100%;
+  background: linear-gradient(
+    to bottom,
+    #0c59b9 1%,
+    #139ee9 6%,
+    #18b5f2 10%,
+    #139beb 14%,
+    #1290e8 19%,
+    #0d8dea 63%,
+    #0d9ff1 81%,
+    #0f9eed 88%,
+    #119be9 91%,
+    #1392e2 94%,
+    #137ed7 97%,
+    #095bc9 100%
+  );
+  border-left: 1px solid #1042af;
+  box-shadow: inset 1px 0 1px #18bbff;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: white;
+  font-size: 11px;
+}
+
+.xp-impersonation-selector {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(0, 32, 82, 0.45);
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.xp-impersonation-selector select {
+  background: #ffffff;
+  color: #000000;
+  font-size: 11px;
+  border: none;
+  padding: 0 4px;
+  height: 18px;
+}
+
+/* ==========================================================================
+   Menu Iniciar Fiel ao Windows XP Luna
+   ========================================================================== */
+
+.xp-start-menu {
+  position: absolute;
+  bottom: 30px;
+  left: 0;
+  width: 380px;
+  background-color: #4282d6;
+  border-top-left-radius: 5px;
+  border-top-right-radius: 5px;
+  box-shadow: 2px 4px 6px rgba(0, 0, 0, 0.55);
+  z-index: 10000;
+  overflow: hidden;
+  padding: 0 2px;
+}
+
+.xp-start-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: #fff;
+  height: 54px;
+  padding: 6px 8px;
+  width: 100%;
+  border-top-left-radius: 5px;
+  border-top-right-radius: 5px;
+  background: linear-gradient(
+    to bottom,
+    #1868ce 0%,
+    #0e60cb 12%,
+    #0e60cb 20%,
+    #1164cf 32%,
+    #1667cf 33%,
+    #1b6cd3 47%,
+    #1e70d9 54%,
+    #2476dc 60%,
+    #297ae0 65%,
+    #3482e3 77%,
+    #3786e5 79%,
+    #428ee9 90%,
+    #4791eb 100%
+  );
+  gap: 8px;
+}
+
+.xp-start-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 3px;
+  border: 2px solid rgba(222, 222, 222, 0.85);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+}
+
+.xp-start-user-details {
+  display: flex;
+  flex-direction: column;
+}
+
+.xp-start-username {
+  font-size: 14px;
+  font-weight: bold;
+  text-shadow: 1px 1px rgba(0, 0, 0, 0.7);
+}
+
+.xp-start-acting-badge {
+  font-size: 10px;
+  color: #ffe08a;
+}
+
+.xp-start-orange-hr {
+  height: 2px;
+  margin: 0;
+  border: 0;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0) 0%,
+    #da884a 50%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+.xp-start-body {
+  display: flex;
+  min-height: 260px;
+  border-top: 1px solid #385de7;
+}
+
+.xp-start-left {
+  width: 190px;
+  padding: 6px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #ffffff;
+}
+
+.xp-start-right {
+  width: 186px;
+  background: #cbe3ff;
+  border-left: 1px solid rgba(58, 58, 255, 0.37);
+  padding: 8px;
+  color: #00136b;
+  font-size: 11px;
+}
+
+.xp-start-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  text-align: left;
+  cursor: pointer;
+  color: #1f1f1f;
+  min-height: 36px;
+}
+
+.xp-start-item:hover {
+  background: #2f71cd !important;
+  color: white !important;
+}
+
+.xp-start-item div {
+  display: flex;
+  flex-direction: column;
+}
+
+.xp-start-item small {
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+.xp-start-item-master {
+  border-top: 1px solid #d8d2bd !important;
+  margin-top: 4px;
+  padding-top: 8px !important;
+}
+
+.xp-start-info-box {
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid #95bdee;
+  border-radius: 3px;
+  padding: 8px;
+}
+
+.xp-start-info-box p {
+  margin: 4px 0 0 0;
+}
+
+.xp-start-footer {
+  height: 36px;
+  background: linear-gradient(
+    to bottom,
+    #4282d6 0%,
+    #3b85e0 3%,
+    #418ae3 17%,
+    #3482e3 29%,
+    #2374df 49%,
+    #176bd8 72%,
+    #0f61cb 88%
+  );
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.xp-logoff-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  color: white !important;
+  padding: 3px 6px !important;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+  min-width: unset !important;
+}
+
+.xp-logoff-btn:hover {
+  background: rgba(60, 80, 210, 0.5) !important;
+}

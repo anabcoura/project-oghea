@@ -1,0 +1,20 @@
+:root {
+  --xp-blue-dark: #00309c;
+  --xp-blue-light: #5a7edc;
+  --xp-taskbar-blue: #245edb;
+  --xp-start-green: #3c9f3c;
+  --xp-window-bg: #ece9d8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body,
+#root {
+  margin: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  font-family: Tahoma, Verdana, sans-serif;
+}

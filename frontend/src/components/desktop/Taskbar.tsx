@@ -1,6 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  MASTER_NPCS,
   type UserProfile,
   useSessionStore,
 } from "../../stores/useSessionStore";
@@ -12,6 +11,12 @@ import { XpSelect } from "../common/XpSelect";
 
 export function Taskbar() {
   const [startOpen, setStartOpen] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const currentUser = useSessionStore((state) => state.currentUser);
   const actingAs = useSessionStore((state) => state.actingAs);
@@ -29,19 +34,27 @@ export function Taskbar() {
   if (!currentUser) return null;
 
   const npcContacts = contacts.filter((c) => c.isNpc);
-  const dynamicNpcs: UserProfile[] =
-    npcContacts.length > 0
-      ? npcContacts.map((c) => ({
-          id: c.id,
-          ownerDiscordId: currentUser.ownerDiscordId,
-          name: c.name,
-          avatar: c.avatar,
-          role: "player",
-          isNpc: true,
-        }))
-      : MASTER_NPCS;
+  const dynamicNpcs: UserProfile[] = npcContacts.map((c) => ({
+    id: c.id,
+    ownerDiscordId: currentUser.ownerDiscordId,
+    name: c.name,
+    avatar: c.avatar,
+    role: "player",
+    isNpc: true,
+  }));
 
   const openWindowsList = Object.values(windows).filter((w) => w.isOpen);
+  const clockText = now.toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const clockTitle = now.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
 
   const handleTaskbarWindowClick = (id: AppWindowId) => {
     const target = windows[id];
@@ -201,7 +214,7 @@ export function Taskbar() {
         </div>
 
         <div className="xp-system-tray">
-          {currentUser.role === "master" && (
+          {currentUser.role === "master" && dynamicNpcs.length > 0 && (
             <div className="xp-impersonation-selector" title="Selecionar qual NPC você está controlando">
               <span>Controlando NPC:</span>
               <XpSelect
@@ -221,7 +234,7 @@ export function Taskbar() {
           <span className="xp-tray-icon" title="Conexão Local Ativa (100 Mbps)">
             <XpIcon name="network-tray" size={15} />
           </span>
-          <span className="xp-tray-clock">16:45</span>
+          <span className="xp-tray-clock" title={clockTitle}>{clockText}</span>
         </div>
       </footer>
     </>

@@ -1,0 +1,118 @@
+/* Menu de contexto Windows XP Luna */
+.xp-ctx-menu {
+  position: fixed;
+  z-index: 20000;
+  min-width: 190px;
+  background: #ffffff;
+  border: 1px solid #aca899;
+  box-shadow: 2px 2px 3px rgba(0, 0, 0, 0.35);
+  padding: 2px;
+  font-family: Tahoma, "Pixelated MS Sans Serif", Arial, sans-serif;
+  font-size: 11px;
+  color: #000000;
+  user-select: none;
+}
+
+.xp-ctx-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.xp-ctx-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 4px 0 0;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.xp-ctx-item:hover:not(.disabled),
+.xp-ctx-item.open {
+  background: #316ac5;
+  color: #ffffff;
+}
+
+.xp-ctx-item.disabled {
+  color: #aca899;
+}
+
+.xp-ctx-check {
+  width: 22px;
+  text-align: center;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.xp-ctx-label {
+  flex: 1;
+  padding-right: 24px;
+}
+
+.xp-ctx-label u {
+  text-decoration: underline;
+}
+
+.xp-ctx-arrow {
+  font-size: 7px;
+  margin-right: 4px;
+}
+
+.xp-ctx-sep {
+  height: 1px;
+  margin: 3px 2px 3px 22px;
+  background: #aca899;
+  border-bottom: 1px solid #ffffff;
+}
+
+.xp-ctx-submenu-wrap {
+  position: absolute;
+  left: 100%;
+  top: -3px;
+  margin-left: -2px;
+  min-width: 190px;
+  background: #ffffff;
+  border: 1px solid #aca899;
+  box-shadow: 2px 2px 3px rgba(0, 0, 0, 0.35);
+  padding: 2px;
+  color: #000000;
+}
+
+.xp-ctx-submenu-wrap .xp-ctx-item:hover:not(.disabled) {
+  background: #316ac5;
+  color: #ffffff;
+}
+
+/* Dialogo "Propriedades de Video" */
+.xp-props-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 15000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.xp-props-dialog {
+  width: 360px;
+  box-shadow: 3px 5px 14px rgba(0, 0, 0, 0.55);
+}
+
+.xp-props-monitor {
+  width: 170px;
+  height: 130px;
+  margin: 8px auto;
+  padding: 12px 12px 22px;
+  background: linear-gradient(#cfcfcf, #9a9a9a);
+  border: 1px solid #555555;
+  border-radius: 6px;
+}
+
+.xp-props-monitor-screen {
+  width: 100%;
+  height: 100%;
+  background: url("/xp/bliss.jpg") center / cover no-repeat;
+  border: 1px solid #222222;
+}

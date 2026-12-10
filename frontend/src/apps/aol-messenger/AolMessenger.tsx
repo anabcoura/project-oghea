@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { MASTER_NPCS, useSessionStore } from "../../stores/useSessionStore";
+import {
+  MASTER_NPCS,
+  type UserProfile,
+  XP_AVATAR_OPTIONS,
+  useSessionStore,
+} from "../../stores/useSessionStore";
 import { type AolTextStyle, useAolStore } from "../../stores/useAolStore";
 import { useWindowStore } from "../../stores/useWindowStore";
+import { FEATURES } from "../../config/features";
+import { XpSelect } from "../../components/common/XpSelect";
+import { AvatarPicker } from "../../components/common/AvatarPicker";
 import "./AolMessenger.css";
 
 const RETRO_FONTS = [
@@ -14,6 +22,12 @@ const RETRO_FONTS = [
   { label: "Impact", value: "Impact, sans-serif" },
 ];
 
+const CONNECTING_STEPS = [
+  "1. Connecting to login.oscar.aol.com...",
+  "2. Verifying Screen Name and Password...",
+  "3. Starting Buddy List services...",
+];
+
 export function AolMessenger() {
   const currentUser = useSessionStore((state) => state.currentUser);
   const actingAs = useSessionStore((state) => state.actingAs);
@@ -24,7 +38,19 @@ export function AolMessenger() {
   const messages = useAolStore((state) => state.messages);
   const typingByContactId = useAolStore((state) => state.typingByContactId);
   const unreadByContactId = useAolStore((state) => state.unreadByContactId);
+  const signedInContactByXpUser = useAolStore(
+    (state) => state.signedInContactByXpUser
+  );
+  const npcWizardOpen = useAolStore((state) => state.npcWizardOpen);
+  const setNpcWizardOpen = useAolStore((state) => state.setNpcWizardOpen);
+
   const selectBuddy = useAolStore((state) => state.selectBuddy);
+  const signInAim = useAolStore((state) => state.signInAim);
+  const signOutAim = useAolStore((state) => state.signOutAim);
+  const registerAimAccount = useAolStore((state) => state.registerAimAccount);
+  const createNpcAccount = useAolStore((state) => state.createNpcAccount);
+  const addBuddyByScreenName = useAolStore((state) => state.addBuddyByScreenName);
+  const removeBuddy = useAolStore((state) => state.removeBuddy);
   const sendMessage = useAolStore((state) => state.sendMessage);
   const updateContactProfile = useAolStore((state) => state.updateContactProfile);
   const warnContact = useAolStore((state) => state.warnContact);
@@ -33,6 +59,73 @@ export function AolMessenger() {
   const clearConversation = useAolStore((state) => state.clearConversation);
 
   const openWindow = useWindowStore((state) => state.openWindow);
+
+  // =========================================================================
+  // Estados de Sign On / Cadastro ("Get a Screen Name") / Animacao Connecting
+  // =========================================================================
+  const suggestedAccount = currentUser
+    ? contacts.find(
+        (c) =>
+          !c.isNpc &&
+          (c.ownerUserId === currentUser.id ||
+            c.name.toLowerCase() === currentUser.name.toLowerCase())
+      )
+    : undefined;
+
+  const [signOnScreenName, setSignOnScreenName] = useState(
+    suggestedAccount?.screenName || ""
+  );
+  const [signOnPassword, setSignOnPassword] = useState("");
+  const [savePassword, setSavePassword] = useState(true);
+  const [signOnError, setSignOnError] = useState("");
+  const [connectingStep, setConnectingStep] = useState<number>(0);
+
+  // Assistente "Get a Screen Name" (2 passos)
+  const [registerMode, setRegisterMode] = useState(false);
+  const [regStep, setRegStep] = useState<1 | 2>(1);
+  const [regScreenName, setRegScreenName] = useState("");
+  const [regDisplayName, setRegDisplayName] = useState(currentUser?.name || "");
+  const [regPassword, setRegPassword] = useState("");
+  const [regLocation, setRegLocation] = useState("Oghea");
+  const [regOccupation, setRegOccupation] = useState("");
+  const [regAway, setRegAway] = useState("~* Conectado no AIM pela primeira vez! *~");
+  const [regBio, setRegBio] = useState("");
+  const [regTextColor, setRegTextColor] = useState("#000000");
+  const [regBgColor, setRegBgColor] = useState("#ffffff");
+  const [regFont, setRegFont] = useState("Tahoma, sans-serif");
+  const [regInitialBuddies, setRegInitialBuddies] = useState<string[]>(["npc-1"]);
+  const [regExtraScreenName, setRegExtraScreenName] = useState("");
+  const [regAvatar, setRegAvatar] = useState(XP_AVATAR_OPTIONS[1].src);
+  const [regAiEnabled, setRegAiEnabled] = useState(true);
+  const [regAiPrompt, setRegAiPrompt] = useState("");
+  const [regError, setRegError] = useState("");
+
+  // Sincroniza tela de primeiro acesso quando Mestre abre criacao de NPC
+  const [wasNpcWizardOpen, setWasNpcWizardOpen] = useState(false);
+  if (npcWizardOpen !== wasNpcWizardOpen) {
+    setWasNpcWizardOpen(npcWizardOpen);
+    if (npcWizardOpen) {
+      setSignOnScreenName("");
+      setSignOnPassword("");
+      setSignOnError("");
+      setRegisterMode(false);
+      setRegStep(1);
+      setRegError("");
+    }
+  }
+
+  // Sincroniza sugestao quando troca o usuario logado no Windows XP
+  const [syncedUserId, setSyncedUserId] = useState<string | null>(
+    currentUser?.id ?? null
+  );
+  if (currentUser && currentUser.id !== syncedUserId) {
+    setSyncedUserId(currentUser.id);
+    setSignOnScreenName(suggestedAccount?.screenName || "");
+    setSignOnPassword("");
+    setSignOnError("");
+    setRegisterMode(false);
+    setRegDisplayName(currentUser.name);
+  }
 
   // Estilo da mensagem sendo digitada no AIM
   const [draft, setDraft] = useState("");
@@ -45,7 +138,14 @@ export function AolMessenger() {
   const [msgFont, setMsgFont] = useState("Arial, sans-serif");
   const [buddyTab, setBuddyTab] = useState<"online" | "setup">("online");
 
-  // Modal de Warn do AIM (Normal +20% vs Anonimo +5%) e Cooldown de Rate Limit
+  // List Setup: adicionar buddy por Screen Name
+  const [newBuddyInput, setNewBuddyInput] = useState("");
+  const [setupFeedback, setSetupFeedback] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  // Modal de Warn do AIM e Cooldown
   const [warnModalOpen, setWarnModalOpen] = useState(false);
   const [warnAnonymous, setWarnAnonymous] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
@@ -57,13 +157,35 @@ export function AolMessenger() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const isMaster = currentUser?.role === "master";
-  const activeSender = isMaster
-    ? actingAs?.isNpc
-      ? actingAs
-      : MASTER_NPCS[0]
-    : currentUser;
+  const npcContacts = contacts.filter((c) => c.isNpc);
+  const dynamicNpcs: UserProfile[] =
+    npcContacts.length > 0
+      ? npcContacts.map((c) => ({
+          id: c.id,
+          ownerDiscordId: currentUser?.ownerDiscordId || "master",
+          name: c.name,
+          avatar: c.avatar,
+          role: "player",
+          isNpc: true,
+        }))
+      : MASTER_NPCS;
 
-  const myAolProfile = contacts.find((c) => c.id === activeSender?.id);
+  const signedInAimId = currentUser
+    ? signedInContactByXpUser[currentUser.id] || null
+    : null;
+
+  const signedInAimContact = signedInAimId
+    ? contacts.find((c) => c.id === signedInAimId) || null
+    : null;
+
+  const activeSender = isMaster
+    ? (actingAs?.isNpc && dynamicNpcs.find((n) => n.id === actingAs.id)) ||
+      dynamicNpcs[0]
+    : signedInAimContact;
+
+  const myAolProfile = activeSender
+    ? contacts.find((c) => c.id === activeSender.id)
+    : undefined;
   const myWarnLevel = myAolProfile?.warnLevel || 0;
   const isMyAccountMuted = myWarnLevel >= 100;
 
@@ -72,11 +194,21 @@ export function AolMessenger() {
   const [editLocation, setEditLocation] = useState("");
   const [editOccupation, setEditOccupation] = useState("");
   const [editBio, setEditBio] = useState("");
+  const [editAvatar, setEditAvatar] = useState("/xp/avatars/chess.png");
   const [editProfileTextColor, setEditProfileTextColor] = useState("#00ff41");
   const [editProfileBgColor, setEditProfileBgColor] = useState("#0a0a0a");
   const [editProfileFont, setEditProfileFont] = useState("Comic Sans MS, cursive, sans-serif");
 
-  const visibleContacts = contacts.filter((c) => c.id !== activeSender?.id);
+  // Contatos visiveis na Buddy List:
+  // - Mestre ve todos os outros contatos (todos jogadores + outros NPCs)
+  // - Jogador ve apenas os contatos presentes na sua buddyIds (ou todos se buddyIds ainda vazio)
+  const visibleContacts = contacts.filter((c) => {
+    if (!activeSender || c.id === activeSender.id) return false;
+    if (isMaster) return true;
+    if (!myAolProfile?.buddyIds) return true;
+    return myAolProfile.buddyIds.includes(c.id);
+  });
+
   const onlineContacts = visibleContacts.filter((c) => c.status !== "offline");
   const offlineContacts = visibleContacts.filter((c) => c.status === "offline");
 
@@ -98,7 +230,6 @@ export function AolMessenger() {
         (m.fromId === activeBuddy.id && m.toId === activeSender.id))
   );
 
-  // Regra real do AIM: só é possível dar Warn se o contato já enviou pelo menos 1 mensagem na conversa
   const buddyHasSentMessage = conversationMessages.some(
     (m) => m.fromId === activeBuddy?.id
   );
@@ -109,7 +240,6 @@ export function AolMessenger() {
     }
   }, [conversationMessages.length, activeBuddy?.id, activeSender?.id, rightPanelMode]);
 
-  // Timer de contagem regressiva do Rate Limit (quando seu Warn Level >= 30%)
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
     const timer = setInterval(() => {
@@ -118,7 +248,6 @@ export function AolMessenger() {
     return () => clearInterval(timer);
   }, [cooldownSeconds]);
 
-  // Decaimento automático do Warn Level (-5% a cada 15 segundos online sem levar novo Warn)
   useEffect(() => {
     const decayTimer = setInterval(() => {
       decayAllWarnLevels();
@@ -126,7 +255,610 @@ export function AolMessenger() {
     return () => clearInterval(decayTimer);
   }, [decayAllWarnLevels]);
 
-  if (!currentUser || !activeSender) return null;
+  if (!currentUser) return null;
+
+  const runConnectingAnimation = (onDone: () => void) => {
+    setConnectingStep(1);
+    setTimeout(() => setConnectingStep(2), 250);
+    setTimeout(() => setConnectingStep(3), 500);
+    setTimeout(() => {
+      setConnectingStep(0);
+      onDone();
+    }, 750);
+  };
+
+  const handleSignOnSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSignOnError("");
+    if (!signOnScreenName.trim()) {
+      setSignOnError("Digite o seu Screen Name.");
+      return;
+    }
+    if (isMaster) {
+      const normalized = signOnScreenName.trim().toLowerCase();
+      const targetNpcContact = npcContacts.find(
+        (c) =>
+          c.screenName.toLowerCase() === normalized ||
+          c.name.toLowerCase() === normalized
+      );
+      if (!targetNpcContact) {
+        setSignOnError(
+          "NPC nao encontrado. Clique em 'Get a Screen Name' abaixo para criar um novo NPC no AIM."
+        );
+        return;
+      }
+      runConnectingAnimation(() => {
+        const foundProfile = dynamicNpcs.find((n) => n.id === targetNpcContact.id);
+        if (foundProfile) switchPersona(foundProfile);
+        setNpcWizardOpen(false);
+      });
+      return;
+    }
+    runConnectingAnimation(() => {
+      void (async () => {
+        try {
+          const res = await signInAim(
+            currentUser.id,
+            signOnScreenName,
+            signOnPassword
+          );
+          if (!res.ok && res.error) {
+            setSignOnError(res.error);
+          }
+        } catch (err) {
+          setSignOnError(
+            err instanceof Error ? err.message : "Erro ao conectar no AIM."
+          );
+        }
+      })();
+    });
+  };
+
+  const handleOpenRegistration = () => {
+    setRegStep(1);
+    if (isMaster) {
+      setRegScreenName("");
+      setRegDisplayName("");
+      setRegPassword("");
+      setRegAvatar(XP_AVATAR_OPTIONS[1].src);
+      setRegLocation("Distrito Central - Oghea");
+      setRegOccupation("Morador de Oghea");
+      setRegAway("Online no AIM.");
+      setRegBio("Contato registrado na rede AOL de Oghea.");
+      setRegTextColor("#0d234a");
+      setRegBgColor("#eef3fa");
+      setRegFont("Tahoma, sans-serif");
+      setRegInitialBuddies(contacts.filter((c) => !c.isNpc).map((c) => c.id));
+      setRegAiEnabled(true);
+      setRegAiPrompt("");
+    } else {
+      setRegScreenName(
+        currentUser.name.toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_2004"
+      );
+      setRegDisplayName(currentUser.name);
+      setRegPassword("");
+      setRegAvatar(currentUser.avatar || XP_AVATAR_OPTIONS[0].src);
+      setRegLocation("Oghea");
+      setRegOccupation("Investigador / Morador");
+      setRegAway("~* Conectado no AIM pela primeira vez! *~");
+      setRegBio("Ola! Acabei de criar meu perfil no AOL Instant Messenger.");
+      setRegTextColor("#000000");
+      setRegBgColor("#ffffff");
+      setRegFont("Tahoma, sans-serif");
+      setRegInitialBuddies(["npc-1"]);
+    }
+    setRegExtraScreenName("");
+    setRegError("");
+    setRegisterMode(true);
+  };
+
+  const handleRegNext = () => {
+    const clean = regScreenName.trim().replace(/\s+/g, "_");
+    if (clean.length < 3) {
+      setRegError("O Screen Name precisa ter pelo menos 3 caracteres.");
+      return;
+    }
+    if (isMaster && regDisplayName.trim().length < 2) {
+      setRegError("Digite o Nome de Exibição do NPC (pelo menos 2 caracteres).");
+      return;
+    }
+    const exists = contacts.some(
+      (c) => c.screenName.toLowerCase() === clean.toLowerCase()
+    );
+    if (exists) {
+      setRegError(`O Screen Name "${clean}" ja existe. Escolha outro.`);
+      return;
+    }
+    setRegError("");
+    setRegStep(2);
+  };
+
+  const handleRegFinish = () => {
+    const buddyListIds = [...regInitialBuddies];
+    if (regExtraScreenName.trim()) {
+      const extra = contacts.find(
+        (c) =>
+          c.screenName.toLowerCase() === regExtraScreenName.trim().toLowerCase()
+      );
+      if (extra && !buddyListIds.includes(extra.id)) {
+        buddyListIds.push(extra.id);
+      }
+    }
+
+    runConnectingAnimation(() => {
+      void (async () => {
+        try {
+          if (isMaster) {
+            const res = await createNpcAccount({
+              name: regDisplayName.trim() || regScreenName.trim(),
+              screenName: regScreenName,
+              avatar: regAvatar,
+              location: regLocation,
+              occupation: regOccupation,
+              awayMessage: regAway,
+              bio: regBio,
+              profileStyle: {
+                textColor: regTextColor,
+                bgColor: regBgColor,
+                fontFamily: regFont,
+              },
+              initialBuddyIds: buddyListIds,
+              aiEnabled: regAiEnabled,
+              aiSystemPrompt: regAiPrompt,
+            });
+            if (!res.ok && res.error) {
+              setRegError(res.error);
+            } else {
+              setRegisterMode(false);
+              setNpcWizardOpen(false);
+              setBuddyTab("online");
+              setRightPanelMode("chat");
+            }
+            return;
+          }
+
+          const res = await registerAimAccount({
+            ownerUserId: currentUser.id,
+            name: regDisplayName,
+            screenName: regScreenName,
+            password: regPassword,
+            avatar: regAvatar,
+            location: regLocation,
+            occupation: regOccupation,
+            awayMessage: regAway,
+            bio: regBio,
+            profileStyle: {
+              textColor: regTextColor,
+              bgColor: regBgColor,
+              fontFamily: regFont,
+            },
+            initialBuddyIds: buddyListIds,
+          });
+
+          if (!res.ok && res.error) {
+            setRegError(res.error);
+          } else {
+            setRegisterMode(false);
+            setBuddyTab("online");
+            setRightPanelMode("chat");
+          }
+        } catch (err) {
+          setRegError(
+            err instanceof Error ? err.message : "Erro ao criar Screen Name."
+          );
+        }
+      })();
+    });
+  };
+
+  // =========================================================================
+  // GATE DE PRIMEIRA VEZ (Sign On / Connecting / Get a Screen Name — Player ou Novo NPC)
+  // =========================================================================
+  if ((!isMaster && !activeSender) || (isMaster && npcWizardOpen)) {
+    return (
+      <div className="aim5-shell">
+        <nav className="aim5-menubar">
+          <span className="aim5-menu-item"><u>S</u>ign On</span>
+          <span className="aim5-menu-item"><u>H</u>elp</span>
+          {isMaster && (
+            <button
+              type="button"
+              className="aim5-signoff-link"
+              onClick={() => {
+                setRegisterMode(false);
+                setNpcWizardOpen(false);
+              }}
+            >
+              Cancelar (Voltar ao AIM)
+            </button>
+          )}
+          <span className="aim5-menubar-user">
+            {isMaster ? (
+              <>Modo Mestre: <strong>Cadastro de NPC</strong></>
+            ) : (
+              <>Windows XP User: <strong>{currentUser.name}</strong></>
+            )}
+          </span>
+        </nav>
+
+        <div className="aim5-signon-screen">
+          {connectingStep > 0 ? (
+            <div className="aim5-signon-card">
+              <div className="aim5-logo-banner" style={{ height: 64 }}>
+                <img src="/xp/icons/aim-icon.svg" alt="AIM" className="aim5-running-man" />
+                <div>
+                  <div className="aim5-banner-brand">AIM</div>
+                  <div className="aim5-banner-sub">AOL Instant Messenger 5.5</div>
+                </div>
+              </div>
+              <div className="aim5-connecting-box">
+                <p style={{ fontWeight: "bold", margin: "0 0 8px 0" }}>
+                  {CONNECTING_STEPS[connectingStep - 1]}
+                </p>
+                <progress
+                  max="100"
+                  value={connectingStep * 33}
+                  style={{ width: "100%" }}
+                />
+                <p style={{ fontSize: 10, color: "#555555", margin: "8px 0 0 0" }}>
+                  Conectando ao servidor de mensagens de Oghea...
+                </p>
+              </div>
+            </div>
+          ) : registerMode ? (
+            <div className="aim5-register-card">
+              <div className="aim5-dialog-title">
+                {isMaster
+                  ? `Get a Screen Name - Novo NPC no AIM (${regStep} de 2)`
+                  : `Get a Screen Name - Cadastro AIM (${regStep} de 2)`}
+              </div>
+
+              {regStep === 1 ? (
+                <div className="aim5-reg-body">
+                  <p style={{ margin: "0 0 8px 0" }}>
+                    {isMaster ? (
+                      <>
+                        Configure o <strong>Screen Name</strong> e a identidade deste novo{" "}
+                        <strong>NPC</strong> no AOL Messenger:
+                      </>
+                    ) : (
+                      <>
+                        Crie seu <strong>Screen Name</strong> (seu identificador único no AOL
+                        Messenger para conversar com contatos e jogadores):
+                      </>
+                    )}
+                  </p>
+
+                  <div className="aim5-form-group">
+                    <label htmlFor="reg-sn">
+                      <strong>Screen Name desejado:</strong>
+                    </label>
+                    <input
+                      id="reg-sn"
+                      type="text"
+                      autoFocus
+                      placeholder={isMaster ? "Ex: delegado_mendes04" : "Ex: lucas_oghea04"}
+                      value={regScreenName}
+                      onChange={(e) => setRegScreenName(e.target.value)}
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <div className="aim5-form-group" style={{ flex: 1 }}>
+                      <label htmlFor="reg-name">
+                        {isMaster ? "Nome do NPC:" : "Nome de Exibição:"}
+                      </label>
+                      <input
+                        id="reg-name"
+                        type="text"
+                        placeholder={isMaster ? "Ex: Delegado Mendes" : ""}
+                        value={regDisplayName}
+                        onChange={(e) => setRegDisplayName(e.target.value)}
+                      />
+                    </div>
+                    {isMaster ? (
+                      <div className="aim5-form-group" style={{ flex: 1 }}>
+                        <label htmlFor="reg-avatar-select">Ícone / Avatar:</label>
+                        <span style={{ fontSize: 10, color: "#555555" }}>
+                          A imagem do NPC é escolhida no passo 2.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="aim5-form-group" style={{ flex: 1 }}>
+                        <label htmlFor="reg-pwd">Senha do AIM (opcional):</label>
+                        <input
+                          id="reg-pwd"
+                          type="password"
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <div className="aim5-form-group" style={{ flex: 1 }}>
+                      <label htmlFor="reg-loc">Localização:</label>
+                      <input
+                        id="reg-loc"
+                        type="text"
+                        value={regLocation}
+                        onChange={(e) => setRegLocation(e.target.value)}
+                      />
+                    </div>
+                    <div className="aim5-form-group" style={{ flex: 1 }}>
+                      <label htmlFor="reg-occ">Ocupação:</label>
+                      <input
+                        id="reg-occ"
+                        type="text"
+                        value={regOccupation}
+                        onChange={(e) => setRegOccupation(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {regError && <div className="aim5-error-box">{regError}</div>}
+
+                  <div className="aim5-dialog-buttons" style={{ marginTop: 6 }}>
+                    <button type="button" onClick={() => setRegisterMode(false)}>
+                      Voltar ao Sign On
+                    </button>
+                    <button type="button" onClick={handleRegNext}>
+                      Avançar &gt;
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="aim5-reg-body">
+                  <div className="aim5-style-customizer-bar">
+                    <div className="aim5-color-picker-item">
+                      <label htmlFor="reg-fg">Cor da Letra:</label>
+                      <input
+                        id="reg-fg"
+                        type="color"
+                        value={regTextColor}
+                        onChange={(e) => setRegTextColor(e.target.value)}
+                      />
+                    </div>
+                    <div className="aim5-color-picker-item">
+                      <label htmlFor="reg-bg">Cor do Fundo:</label>
+                      <input
+                        id="reg-bg"
+                        type="color"
+                        value={regBgColor}
+                        onChange={(e) => setRegBgColor(e.target.value)}
+                      />
+                    </div>
+                    <div className="aim5-color-picker-item">
+                      <label htmlFor="reg-font">Fonte:</label>
+                      <XpSelect
+                        id="reg-font"
+                        value={regFont}
+                        options={RETRO_FONTS}
+                        onChange={setRegFont}
+                        style={{ width: 130 }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="aim5-form-group">
+                    <label>Foto de perfil / Avatar:</label>
+                    <AvatarPicker
+                      idPrefix="reg-avatar"
+                      value={regAvatar}
+                      onChange={setRegAvatar}
+                    />
+                  </div>
+
+                  <div className="aim5-form-group">
+                    <label htmlFor="reg-away">Recado Inicial (Away Message):</label>
+                    <input
+                      id="reg-away"
+                      type="text"
+                      value={regAway}
+                      onChange={(e) => setRegAway(e.target.value)}
+                      style={{
+                        color: regTextColor,
+                        backgroundColor: regBgColor,
+                        fontFamily: regFont,
+                        padding: "4px 6px",
+                      }}
+                    />
+                  </div>
+
+                  <div className="aim5-form-group">
+                    <label htmlFor="reg-bio">Perfil Pessoal (Bio):</label>
+                    <textarea
+                      id="reg-bio"
+                      rows={2}
+                      value={regBio}
+                      onChange={(e) => setRegBio(e.target.value)}
+                      style={{
+                        color: regTextColor,
+                        backgroundColor: regBgColor,
+                        fontFamily: regFont,
+                        padding: 6,
+                      }}
+                    />
+                  </div>
+
+                  {isMaster && (
+                    <fieldset style={{ padding: "6px 8px", margin: "0 0 6px 0" }}>
+                      <legend>Comportamento de IA do NPC</legend>
+                      <div className="field-row" style={{ marginBottom: 4 }}>
+                        <input
+                          id="reg-npc-ai-enabled"
+                          type="checkbox"
+                          checked={regAiEnabled}
+                          onChange={(e) => setRegAiEnabled(e.target.checked)}
+                        />
+                        <label htmlFor="reg-npc-ai-enabled">
+                          Responder automaticamente com Agente de IA
+                        </label>
+                      </div>
+                      <div className="aim5-form-group" style={{ margin: 0 }}>
+                        <label htmlFor="reg-npc-ai-prompt">
+                          Personalidade / Instruções da IA (opcional — editável depois no Painel do Mestre):
+                        </label>
+                        <textarea
+                          id="reg-npc-ai-prompt"
+                          rows={2}
+                          placeholder="Ex: Você é o porteiro noturno do Armazém 7 em 2004. Fala baixo, tem medo do chefe e só confia em quem citar o código da entrega..."
+                          value={regAiPrompt}
+                          onChange={(e) => setRegAiPrompt(e.target.value)}
+                        />
+                      </div>
+                    </fieldset>
+                  )}
+
+                  <fieldset style={{ padding: "6px 8px", margin: 0 }}>
+                    <legend>
+                      {isMaster
+                        ? "Visibilidade Inicial (quem já recebe este NPC na Buddy List)"
+                        : "Contatos Iniciais na Buddy List"}
+                    </legend>
+                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                      {contacts
+                        .filter((c) => c.id !== currentUser.id)
+                        .map((c) => {
+                          const checked = regInitialBuddies.includes(c.id);
+                          return (
+                            <div key={c.id} className="field-row">
+                              <input
+                                id={`init-buddy-${c.id}`}
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setRegInitialBuddies((prev) =>
+                                    checked
+                                      ? prev.filter((id) => id !== c.id)
+                                      : [...prev, c.id]
+                                  )
+                                }
+                              />
+                              <label htmlFor={`init-buddy-${c.id}`}>
+                                {c.name} ({c.screenName})
+                              </label>
+                            </div>
+                          );
+                        })}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, marginTop: 6, alignItems: "center" }}>
+                      <label htmlFor="reg-extra-sn">Outro Screen Name:</label>
+                      <input
+                        id="reg-extra-sn"
+                        type="text"
+                        placeholder="Opcional"
+                        value={regExtraScreenName}
+                        onChange={(e) => setRegExtraScreenName(e.target.value)}
+                        style={{ flex: 1 }}
+                      />
+                    </div>
+                  </fieldset>
+
+                  {regError && <div className="aim5-error-box">{regError}</div>}
+
+                  <div className="aim5-dialog-buttons" style={{ marginTop: 4 }}>
+                    <button type="button" onClick={() => setRegStep(1)}>
+                      &lt; Voltar
+                    </button>
+                    <button type="button" onClick={handleRegFinish}>
+                      Create Screen Name &amp; Sign On
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <form className="aim5-signon-card" onSubmit={handleSignOnSubmit}>
+              <div className="aim5-logo-banner" style={{ height: 68 }}>
+                <img src="/xp/icons/aim-icon.svg" alt="AIM" className="aim5-running-man" />
+                <div>
+                  <div className="aim5-banner-brand">AIM</div>
+                  <div className="aim5-banner-sub">AOL Instant Messenger 5.5</div>
+                </div>
+              </div>
+
+              <div className="aim5-signon-body">
+                {isMaster ? (
+                  <div className="aim5-ftue-callout">
+                    Criando um novo <strong>NPC</strong> no AIM! Clique em{" "}
+                    <strong>Get a Screen Name</strong> abaixo para registrar a conta do NPC como um
+                    primeiro usuário (ou digite o Screen Name de um NPC existente para assumi-lo).
+                  </div>
+                ) : (
+                  !suggestedAccount && (
+                    <div className="aim5-ftue-callout">
+                      Primeira vez usando o AIM na conta <strong>{currentUser.name}</strong>? Clique
+                      em <strong>Get a Screen Name</strong> abaixo para criar seu usuário no AOL!
+                    </div>
+                  )
+                )}
+
+                <div className="aim5-form-group">
+                  <label htmlFor="aim-signon-sn">
+                    <strong>Screen Name:</strong>
+                  </label>
+                  <input
+                    id="aim-signon-sn"
+                    type="text"
+                    placeholder="Ex: teste_xp2004"
+                    value={signOnScreenName}
+                    onChange={(e) => setSignOnScreenName(e.target.value)}
+                  />
+                </div>
+
+                <div className="aim5-form-group">
+                  <label htmlFor="aim-signon-pwd">
+                    <strong>Password:</strong>
+                  </label>
+                  <input
+                    id="aim-signon-pwd"
+                    type="password"
+                    placeholder="(vazio se nao tiver senha)"
+                    value={signOnPassword}
+                    onChange={(e) => setSignOnPassword(e.target.value)}
+                  />
+                </div>
+
+                <div className="field-row">
+                  <input
+                    id="aim-save-pwd"
+                    type="checkbox"
+                    checked={savePassword}
+                    onChange={(e) => setSavePassword(e.target.checked)}
+                  />
+                  <label htmlFor="aim-save-pwd">Save password</label>
+                </div>
+
+                {signOnError && <div className="aim5-error-box">{signOnError}</div>}
+
+                <div className="aim5-signon-actions">
+                  <button
+                    type="button"
+                    className="aim5-get-sn-btn"
+                    onClick={handleOpenRegistration}
+                  >
+                    Get a Screen Name
+                  </button>
+
+                  <button type="submit" className="aim5-signon-submit-btn">
+                    <img src="/xp/icons/aim-icon.svg" alt="" style={{ width: 16, height: 16 }} />
+                    <span>Sign On</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // APLICATIVO PRINCIPAL DO AIM (BUDDY LIST + INSTANT MESSAGE)
+  // =========================================================================
+  if (!activeSender) return null;
 
   const handleOpenEditMyProfile = () => {
     if (myAolProfile) {
@@ -134,6 +866,7 @@ export function AolMessenger() {
       setEditLocation(myAolProfile.location || "");
       setEditOccupation(myAolProfile.occupation || "");
       setEditBio(myAolProfile.bio || "");
+      setEditAvatar(myAolProfile.avatar || "/xp/avatars/chess.png");
       setEditProfileTextColor(myAolProfile.profileStyle?.textColor || "#000000");
       setEditProfileBgColor(myAolProfile.profileStyle?.bgColor || "#ffffff");
       setEditProfileFont(myAolProfile.profileStyle?.fontFamily || "Arial, sans-serif");
@@ -144,6 +877,7 @@ export function AolMessenger() {
   const handleSaveMyProfile = () => {
     if (!myAolProfile) return;
     updateContactProfile(myAolProfile.id, {
+      avatar: editAvatar,
       awayMessage: editAway,
       location: editLocation,
       occupation: editOccupation,
@@ -155,6 +889,27 @@ export function AolMessenger() {
       },
     });
     setRightPanelMode("chat");
+  };
+
+  const handleAddBuddy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await addBuddyByScreenName(activeSender.id, newBuddyInput);
+      if (res.ok) {
+        setSetupFeedback({ type: "ok", text: `Adicionado: ${res.addedName}` });
+        setNewBuddyInput("");
+      } else {
+        setSetupFeedback({
+          type: "err",
+          text: res.error || "Erro ao adicionar contato.",
+        });
+      }
+    } catch (err) {
+      setSetupFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Erro ao adicionar contato.",
+      });
+    }
   };
 
   const handleSend = () => {
@@ -179,7 +934,6 @@ export function AolMessenger() {
     );
     setDraft("");
 
-    // Se a sua própria conta estiver com Warn Level >= 30%, aplica o Rate Limit real do AIM!
     if (myWarnLevel >= 30 && myWarnLevel < 100) {
       const delaySec = Math.ceil(myWarnLevel / 15);
       setCooldownSeconds(delaySec);
@@ -210,12 +964,21 @@ export function AolMessenger() {
 
   return (
     <div className="aim5-shell">
-      {/* Barra de Menu Superior Clássica do AIM 5.5 + Seu Próprio Warn Level */}
       <nav className="aim5-menubar">
         <span className="aim5-menu-item"><u>M</u>y AIM</span>
         <span className="aim5-menu-item"><u>P</u>eople</span>
         <span className="aim5-menu-item"><u>I</u>nsert</span>
         <span className="aim5-menu-item"><u>H</u>elp</span>
+        {!isMaster && (
+          <button
+            type="button"
+            className="aim5-signoff-link"
+            onClick={() => signOutAim(currentUser.id)}
+            title="Sair desta conta AIM para entrar ou criar outro Screen Name"
+          >
+            Sign Off
+          </button>
+        )}
         <span className="aim5-menubar-user">
           <strong>{myAolProfile?.screenName || activeSender.name}</strong>{" "}
           <span
@@ -229,7 +992,6 @@ export function AolMessenger() {
         </span>
       </nav>
 
-      {/* Modal Clássico do AIM quando você clica em "Warn" */}
       {warnModalOpen && activeBuddy && (
         <div className="aim5-warn-modal-overlay">
           <div className="window aim5-warn-dialog">
@@ -291,9 +1053,6 @@ export function AolMessenger() {
       )}
 
       <div className="aim5-workspace">
-        {/* ============================================================
-            JANELA ESQUERDA: AIM Buddy List
-            ============================================================ */}
         <aside className="aim5-buddylist-pane">
           <div className="aim5-logo-banner">
             <img src="/xp/icons/aim-icon.svg" alt="AIM" className="aim5-running-man" />
@@ -304,13 +1063,18 @@ export function AolMessenger() {
           </div>
 
           {isMaster && (
-            <div className="aim5-master-bar">
-              <label htmlFor="aim-npc-select">NPC Ativo:</label>
-              <select
+            <div className="aim5-master-bar" style={{ gap: 4 }}>
+              <label htmlFor="aim-npc-select">NPC:</label>
+              <XpSelect
                 id="aim-npc-select"
                 value={activeSender.id}
-                onChange={(e) => {
-                  const npc = MASTER_NPCS.find((n) => n.id === e.target.value);
+                style={{ flex: 1, minWidth: 0 }}
+                options={dynamicNpcs.map((npc) => ({
+                  value: npc.id,
+                  label: npc.name,
+                }))}
+                onChange={(npcId) => {
+                  const npc = dynamicNpcs.find((n) => n.id === npcId);
                   if (npc) {
                     switchPersona(npc);
                     const playerContact = contacts.find((c) => !c.isNpc);
@@ -318,13 +1082,15 @@ export function AolMessenger() {
                     setRightPanelMode("chat");
                   }
                 }}
+              />
+              <button
+                type="button"
+                onClick={() => setNpcWizardOpen(true)}
+                title="Criar novo NPC usando a tela de primeiro acesso do AIM"
+                style={{ minWidth: "unset", padding: "1px 6px", fontWeight: "bold" }}
               >
-                {MASTER_NPCS.map((npc) => (
-                  <option key={npc.id} value={npc.id}>
-                    {npc.name}
-                  </option>
-                ))}
-              </select>
+                + NPC
+              </button>
             </div>
           )}
 
@@ -339,85 +1105,148 @@ export function AolMessenger() {
             <button
               type="button"
               className={`aim5-tab-btn ${buddyTab === "setup" ? "active" : ""}`}
-              onClick={() => setBuddyTab("setup")}
+              onClick={() => {
+                setSetupFeedback(null);
+                setBuddyTab("setup");
+              }}
             >
               List Setup
             </button>
           </div>
 
-          <div className="aim5-buddy-listbox">
-            <div className="aim5-group-header">
-              <span>▼ Buddies ({onlineContacts.length}/{visibleContacts.length})</span>
-            </div>
-            <ul className="aim5-group-list">
-              {onlineContacts.map((buddy) => {
-                const isSelected = activeBuddy?.id === buddy.id;
-                const unread = unreadByContactId[buddy.id] || 0;
-                const wLevel = buddy.warnLevel || 0;
-                return (
-                  <li
-                    key={buddy.id}
-                    className={`aim5-buddy-row ${isSelected ? "selected" : ""}`}
-                    onClick={() => {
-                      selectBuddy(buddy.id);
-                      if (rightPanelMode === "edit-my-profile") {
-                        setRightPanelMode("chat");
-                      }
-                    }}
-                  >
-                    <img src="/xp/icons/aim-icon.svg" alt="" className="aim5-mini-runner" />
-                    <span className="aim5-buddy-label">
-                      {buddy.name}
-                      {wLevel > 0 && (
-                        <span
-                          className="aim5-buddy-warn-tag"
-                          style={{ color: isSelected ? "#ffdddd" : "#cc0000" }}
-                        >
-                          {" "}
-                          ({wLevel}%)
-                        </span>
-                      )}
-                    </span>
-                    {unread > 0 && <span className="aim5-unread-pill">{unread}</span>}
-                  </li>
-                );
-              })}
-            </ul>
+          {buddyTab === "online" ? (
+            <div className="aim5-buddy-listbox">
+              <div className="aim5-group-header">
+                <span>
+                  ▼ Buddies ({onlineContacts.length}/{visibleContacts.length})
+                </span>
+              </div>
+              <ul className="aim5-group-list">
+                {onlineContacts.map((buddy) => {
+                  const isSelected = activeBuddy?.id === buddy.id;
+                  const unread = unreadByContactId[buddy.id] || 0;
+                  const wLevel = buddy.warnLevel || 0;
+                  return (
+                    <li
+                      key={buddy.id}
+                      className={`aim5-buddy-row ${isSelected ? "selected" : ""}`}
+                      onClick={() => {
+                        selectBuddy(buddy.id);
+                        if (rightPanelMode === "edit-my-profile") {
+                          setRightPanelMode("chat");
+                        }
+                      }}
+                    >
+                      <img src="/xp/icons/aim-icon.svg" alt="" className="aim5-mini-runner" />
+                      <span className="aim5-buddy-label">
+                        {buddy.name}
+                        {wLevel > 0 && (
+                          <span
+                            className="aim5-buddy-warn-tag"
+                            style={{ color: isSelected ? "#ffdddd" : "#cc0000" }}
+                          >
+                            {" "}
+                            ({wLevel}%)
+                          </span>
+                        )}
+                      </span>
+                      {unread > 0 && <span className="aim5-unread-pill">{unread}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
 
-            <div className="aim5-group-header" style={{ marginTop: 8 }}>
-              <span>
-                ▼ Offline ({offlineContacts.length}/{visibleContacts.length})
-              </span>
+              <div className="aim5-group-header" style={{ marginTop: 8 }}>
+                <span>
+                  ▼ Offline ({offlineContacts.length}/{visibleContacts.length})
+                </span>
+              </div>
+              <ul className="aim5-group-list">
+                {offlineContacts.map((buddy) => {
+                  const isSelected = activeBuddy?.id === buddy.id;
+                  const wLevel = buddy.warnLevel || 0;
+                  return (
+                    <li
+                      key={buddy.id}
+                      className={`aim5-buddy-row offline ${isSelected ? "selected" : ""}`}
+                      onClick={() => {
+                        selectBuddy(buddy.id);
+                        if (rightPanelMode === "edit-my-profile") {
+                          setRightPanelMode("chat");
+                        }
+                      }}
+                    >
+                      <img
+                        src="/xp/icons/aim-icon.svg"
+                        alt=""
+                        className="aim5-mini-runner grayscale"
+                      />
+                      <span className="aim5-buddy-label">
+                        {buddy.name}
+                        {wLevel > 0 && ` (${wLevel}%)`}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
-            <ul className="aim5-group-list">
-              {offlineContacts.map((buddy) => {
-                const isSelected = activeBuddy?.id === buddy.id;
-                const wLevel = buddy.warnLevel || 0;
-                return (
-                  <li
-                    key={buddy.id}
-                    className={`aim5-buddy-row offline ${isSelected ? "selected" : ""}`}
-                    onClick={() => {
-                      selectBuddy(buddy.id);
-                      if (rightPanelMode === "edit-my-profile") {
-                        setRightPanelMode("chat");
-                      }
-                    }}
-                  >
-                    <img
-                      src="/xp/icons/aim-icon.svg"
-                      alt=""
-                      className="aim5-mini-runner grayscale"
-                    />
-                    <span className="aim5-buddy-label">
-                      {buddy.name}
-                      {wLevel > 0 && ` (${wLevel}%)`}
+          ) : (
+            <div className="aim5-buddy-listbox aim5-setup-box">
+              <form className="aim5-add-buddy-form" onSubmit={handleAddBuddy}>
+                <label htmlFor="aim-add-buddy-input">
+                  <strong>Add a Buddy (Screen Name):</strong>
+                </label>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <input
+                    id="aim-add-buddy-input"
+                    type="text"
+                    placeholder="Ex: helena_antiguidades"
+                    value={newBuddyInput}
+                    onChange={(e) => setNewBuddyInput(e.target.value)}
+                    style={{ flex: 1, minWidth: 0 }}
+                  />
+                  <button type="submit" style={{ minWidth: "unset", padding: "2px 8px" }}>
+                    Add
+                  </button>
+                </div>
+              </form>
+
+              {setupFeedback && (
+                <div
+                  className={
+                    setupFeedback.type === "ok"
+                      ? "aim5-setup-msg-ok"
+                      : "aim5-setup-msg-err"
+                  }
+                >
+                  {setupFeedback.text}
+                </div>
+              )}
+
+              <div className="aim5-group-header" style={{ marginTop: 8 }}>
+                <span>Contatos na Lista ({visibleContacts.length}):</span>
+              </div>
+              <ul className="aim5-setup-list">
+                {visibleContacts.map((buddy) => (
+                  <li key={buddy.id} className="aim5-setup-item">
+                    <span className="aim5-buddy-label" title={buddy.screenName}>
+                      {buddy.name} <small>({buddy.screenName})</small>
                     </span>
+                    {!isMaster && (
+                      <button
+                        type="button"
+                        className="aim5-remove-buddy-btn"
+                        onClick={() => removeBuddy(activeSender.id, buddy.id)}
+                        title="Remover da Buddy List"
+                      >
+                        x
+                      </button>
+                    )}
                   </li>
-                );
-              })}
-            </ul>
-          </div>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="aim5-dock-bar">
             <button
@@ -454,9 +1283,6 @@ export function AolMessenger() {
           </div>
         </aside>
 
-        {/* ============================================================
-            JANELA DIREITA: Instant Message (IM) / Get Buddy Info
-            ============================================================ */}
         <section className="aim5-im-pane">
           {rightPanelMode === "edit-my-profile" && myAolProfile ? (
             <div className="aim5-info-dialog">
@@ -487,17 +1313,13 @@ export function AolMessenger() {
 
                 <div className="aim5-color-picker-item">
                   <label htmlFor="prof-font">Font:</label>
-                  <select
+                  <XpSelect
                     id="prof-font"
                     value={editProfileFont}
-                    onChange={(e) => setEditProfileFont(e.target.value)}
-                  >
-                    {RETRO_FONTS.map((f) => (
-                      <option key={f.value} value={f.value}>
-                        {f.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={RETRO_FONTS}
+                    onChange={setEditProfileFont}
+                    style={{ width: 130 }}
+                  />
                 </div>
               </div>
 
@@ -546,6 +1368,15 @@ export function AolMessenger() {
               </div>
 
               <div className="aim5-profile-form">
+                <div className="aim5-form-group">
+                  <label>Foto de perfil / Avatar:</label>
+                  <AvatarPicker
+                    idPrefix="prof-avatar"
+                    value={editAvatar}
+                    onChange={setEditAvatar}
+                  />
+                </div>
+
                 <div className="aim5-form-group">
                   <label htmlFor="aim-edit-away">Away Message / Status Line:</label>
                   <input
@@ -676,9 +1507,11 @@ export function AolMessenger() {
               </div>
 
               <div className="aim5-dialog-buttons">
-                <button type="button" onClick={() => openWindow("social")}>
-                  ZakariaNet Profile (IE6)
-                </button>
+                {FEATURES.SOCIAL_APP_ENABLED && (
+                  <button type="button" onClick={() => openWindow("social")}>
+                    OgheaNet Profile (IE6)
+                  </button>
+                )}
                 <button type="button" onClick={() => setRightPanelMode("chat")}>
                   Return to IM
                 </button>
@@ -848,21 +1681,16 @@ export function AolMessenger() {
 
                 <div className="aim5-ribbon-sep" />
 
-                <select
+                <XpSelect
                   className="aim5-font-dropdown"
                   value={msgFont}
-                  onChange={(e) => setMsgFont(e.target.value)}
+                  options={RETRO_FONTS}
+                  onChange={setMsgFont}
                   title="Font Family"
-                >
-                  {RETRO_FONTS.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
+                  style={{ width: 130 }}
+                />
               </div>
 
-              {/* Aviso de Punição se o seu próprio Warn Level estiver em 100% ou em Rate Limit */}
               {isMyAccountMuted ? (
                 <div className="aim5-mute-banner">
                   AIM Warning Penalty: Your Warning Level is at 100%. You are temporarily

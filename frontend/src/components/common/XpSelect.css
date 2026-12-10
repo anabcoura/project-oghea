@@ -1,0 +1,139 @@
+/* Combobox no estilo Windows XP Luna */
+button.xp-select {
+  display: inline-flex;
+  align-items: stretch;
+  justify-content: space-between;
+  min-width: 70px;
+  height: 21px;
+  min-height: 21px;
+  padding: 0 !important;
+  background: #ffffff !important;
+  border: 1px solid #7f9db9 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  font-family: Tahoma, "Pixelated MS Sans Serif", Arial, sans-serif;
+  font-size: 11px;
+  color: #000000;
+  text-align: left;
+  cursor: default;
+  overflow: hidden;
+}
+
+button.xp-select:focus {
+  outline: none;
+}
+
+button.xp-select:focus-visible .xp-select-value,
+button.xp-select.open .xp-select-value {
+  background: #316ac5;
+  color: #ffffff;
+  outline: 1px dotted #ffffff;
+  outline-offset: -2px;
+}
+
+button.xp-select:disabled {
+  background: #ece9d8 !important;
+  color: #aca899;
+}
+
+.xp-select-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  margin: 1px;
+  line-height: 17px;
+}
+
+.xp-select-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xp-select-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: cover;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+/* Botao de seta azul Luna */
+.xp-select-arrow {
+  position: relative;
+  width: 17px;
+  flex-shrink: 0;
+  margin: 1px;
+  border: 1px solid #b3c8f5;
+  border-radius: 2px;
+  background: linear-gradient(
+    to bottom,
+    #c9d9fb 0%,
+    #b4caf7 45%,
+    #a1bbf4 55%,
+    #bfd2f9 100%
+  );
+}
+
+.xp-select-arrow::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform: translate(-50%, -30%);
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid #4d6185;
+}
+
+button.xp-select:hover:not(:disabled) .xp-select-arrow {
+  background: linear-gradient(
+    to bottom,
+    #e2ecff 0%,
+    #cfe0ff 45%,
+    #bad2ff 55%,
+    #d7e5ff 100%
+  );
+  border-color: #f7b64b;
+}
+
+button.xp-select.open .xp-select-arrow {
+  background: linear-gradient(to bottom, #a1bbf4 0%, #b4caf7 100%);
+}
+
+/* Lista suspensa */
+.xp-select-popup {
+  position: fixed;
+  z-index: 100000;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: #ffffff;
+  border: 1px solid #000000;
+  box-shadow: 2px 2px 3px rgba(0, 0, 0, 0.35);
+  overflow-y: auto;
+  font-family: Tahoma, "Pixelated MS Sans Serif", Arial, sans-serif;
+  font-size: 11px;
+  color: #000000;
+}
+
+.xp-select-option {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  height: 17px;
+  line-height: 17px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.xp-select-option.highlight {
+  background: #316ac5;
+  color: #ffffff;
+}

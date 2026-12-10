@@ -59,7 +59,7 @@ export function XpIcon({ name, size = 32 }: XpIconProps): React.ReactElement {
       return (
         <img
           src={isSmall ? "/xp/icons/74(16x16).png" : "/xp/icons/74(32x32).png"}
-          alt="Zakaria Bank"
+          alt="Oghea Bank"
           style={imgStyle}
         />
       );

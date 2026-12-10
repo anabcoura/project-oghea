@@ -1,7 +1,14 @@
 import { useState } from "react";
-import { MASTER_NPCS, useSessionStore } from "../../stores/useSessionStore";
+import {
+  MASTER_NPCS,
+  type UserProfile,
+  useSessionStore,
+} from "../../stores/useSessionStore";
+import { useAolStore } from "../../stores/useAolStore";
 import { type AppWindowId, useWindowStore } from "../../stores/useWindowStore";
+import { FEATURES } from "../../config/features";
 import { XpIcon } from "./XpIcons";
+import { XpSelect } from "../common/XpSelect";
 
 export function Taskbar() {
   const [startOpen, setStartOpen] = useState(false);
@@ -10,6 +17,7 @@ export function Taskbar() {
   const actingAs = useSessionStore((state) => state.actingAs);
   const logoff = useSessionStore((state) => state.logoff);
   const switchPersona = useSessionStore((state) => state.switchPersona);
+  const contacts = useAolStore((state) => state.contacts);
 
   const windows = useWindowStore((state) => state.windows);
   const activeWindowId = useWindowStore((state) => state.activeWindowId);
@@ -19,6 +27,19 @@ export function Taskbar() {
   const resetWindows = useWindowStore((state) => state.resetWindows);
 
   if (!currentUser) return null;
+
+  const npcContacts = contacts.filter((c) => c.isNpc);
+  const dynamicNpcs: UserProfile[] =
+    npcContacts.length > 0
+      ? npcContacts.map((c) => ({
+          id: c.id,
+          ownerDiscordId: currentUser.ownerDiscordId,
+          name: c.name,
+          avatar: c.avatar,
+          role: "player",
+          isNpc: true,
+        }))
+      : MASTER_NPCS;
 
   const openWindowsList = Object.values(windows).filter((w) => w.isOpen);
 
@@ -50,10 +71,24 @@ export function Taskbar() {
         <div className="xp-start-menu">
           <div className="xp-start-header">
             <div className="xp-start-avatar">
-              <XpIcon
-                name={currentUser.role === "master" ? "avatar-master" : "avatar-player"}
-                size={42}
-              />
+              {currentUser.avatar.startsWith("/") ||
+              currentUser.avatar.startsWith("data:image/") ? (
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser.name}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    imageRendering: "pixelated",
+                  }}
+                />
+              ) : (
+                <XpIcon
+                  name={currentUser.role === "master" ? "avatar-master" : "avatar-player"}
+                  size={42}
+                />
+              )}
             </div>
             <div className="xp-start-user-details">
               <span className="xp-start-username">{currentUser.name}</span>
@@ -69,38 +104,44 @@ export function Taskbar() {
 
           <div className="xp-start-body">
             <div className="xp-start-left">
-              <button
-                className="xp-start-item"
-                onClick={() => handleLaunchFromStart("social")}
-              >
-                <XpIcon name="ie6" size={30} />
-                <div>
-                  <strong>Internet</strong>
-                  <small>Internet Explorer</small>
-                </div>
-              </button>
+              {FEATURES.SOCIAL_APP_ENABLED && (
+                <button
+                  className="xp-start-item"
+                  onClick={() => handleLaunchFromStart("social")}
+                >
+                  <XpIcon name="ie6" size={30} />
+                  <div>
+                    <strong>Internet</strong>
+                    <small>Internet Explorer</small>
+                  </div>
+                </button>
+              )}
 
-              <button
-                className="xp-start-item"
-                onClick={() => handleLaunchFromStart("aol")}
-              >
-                <XpIcon name="aol" size={30} />
-                <div>
-                  <strong>AOL Instant Messenger</strong>
-                  <small>Bate-papo em tempo real</small>
-                </div>
-              </button>
+              {FEATURES.AIM_APP_ENABLED && (
+                <button
+                  className="xp-start-item"
+                  onClick={() => handleLaunchFromStart("aol")}
+                >
+                  <XpIcon name="aol" size={30} />
+                  <div>
+                    <strong>AOL Instant Messenger</strong>
+                    <small>Bate-papo em tempo real</small>
+                  </div>
+                </button>
+              )}
 
-              <button
-                className="xp-start-item"
-                onClick={() => handleLaunchFromStart("bank")}
-              >
-                <XpIcon name="bank" size={30} />
-                <div>
-                  <strong>Zakaria Bank 2004</strong>
-                  <small>Gerenciador Financeiro</small>
-                </div>
-              </button>
+              {FEATURES.BANK_APP_ENABLED && (
+                <button
+                  className="xp-start-item"
+                  onClick={() => handleLaunchFromStart("bank")}
+                >
+                  <XpIcon name="bank" size={30} />
+                  <div>
+                    <strong>Oghea Bank 2004</strong>
+                    <small>Gerenciador Financeiro</small>
+                  </div>
+                </button>
+              )}
 
               {currentUser.role === "master" && (
                 <button
@@ -163,19 +204,15 @@ export function Taskbar() {
           {currentUser.role === "master" && (
             <div className="xp-impersonation-selector" title="Selecionar qual NPC você está controlando">
               <span>Controlando NPC:</span>
-              <select
-                value={actingAs?.id || MASTER_NPCS[0].id}
-                onChange={(e) => {
-                  const found = MASTER_NPCS.find((p) => p.id === e.target.value);
+              <XpSelect
+                value={actingAs?.id || dynamicNpcs[0]?.id || ""}
+                options={dynamicNpcs.map((p) => ({ value: p.id, label: p.name }))}
+                onChange={(npcId) => {
+                  const found = dynamicNpcs.find((p) => p.id === npcId);
                   if (found) switchPersona(found);
                 }}
-              >
-                {MASTER_NPCS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                style={{ width: 130, height: 18, minHeight: 18 }}
+              />
             </div>
           )}
           <span className="xp-tray-icon" title="Volume">

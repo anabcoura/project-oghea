@@ -26,13 +26,17 @@ interface WindowStoreState {
   toggleMaximizeWindow: (id: AppWindowId) => void;
   focusWindow: (id: AppWindowId) => void;
   moveWindow: (id: AppWindowId, position: { x: number; y: number }) => void;
+  setWindowGeometry: (
+    id: AppWindowId,
+    geometry: { x: number; y: number; width: number; height: number }
+  ) => void;
   resetWindows: () => void;
 }
 
 const INITIAL_WINDOWS: Record<AppWindowId, WindowState> = {
   social: {
     id: "social",
-    title: "ZakariaNet - Rede Social & Ficha - Microsoft Internet Explorer",
+    title: "OgheaNet - Rede Social & Ficha - Microsoft Internet Explorer",
     icon: "ie6",
     isOpen: false,
     isMinimized: false,
@@ -43,7 +47,7 @@ const INITIAL_WINDOWS: Record<AppWindowId, WindowState> = {
   },
   bank: {
     id: "bank",
-    title: "Zakaria Bank - Internet Banking 2004",
+    title: "Oghea Bank - Internet Banking 2004",
     icon: "bank",
     isOpen: false,
     isMinimized: false,
@@ -167,6 +171,18 @@ export const useWindowStore = create<WindowStoreState>((set) => ({
         [id]: {
           ...state.windows[id],
           position,
+        },
+      },
+    })),
+
+  setWindowGeometry: (id, { x, y, width, height }) =>
+    set((state) => ({
+      windows: {
+        ...state.windows,
+        [id]: {
+          ...state.windows[id],
+          position: { x, y },
+          size: { width, height },
         },
       },
     })),

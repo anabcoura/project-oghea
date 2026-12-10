@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { apiFetch, getWsUrl } from "../services/api";
+import { useSessionStore } from "./useSessionStore";
 
 export type AolStatus = "online" | "away" | "offline";
 
@@ -13,8 +15,10 @@ export interface AolTextStyle {
 
 export interface AolContact {
   id: string;
+  ownerUserId?: string;
   name: string;
   screenName: string;
+  password?: string;
   category: string;
   status: AolStatus;
   isNpc: boolean;
@@ -26,8 +30,10 @@ export interface AolContact {
   bio: string;
   warnLevel: number;
   blocked?: boolean;
+  buddyIds: string[];
   profileStyle: AolTextStyle;
   aiEnabled: boolean;
+  aiSystemPrompt?: string;
   aiReplies: string[];
   aiWarnReactions: string[];
 }
@@ -42,13 +48,88 @@ export interface AolMessage {
   style?: AolTextStyle;
 }
 
+interface RegisterAimPayload {
+  ownerUserId: string;
+  name: string;
+  screenName: string;
+  password: string;
+  avatar: string;
+  location: string;
+  occupation: string;
+  awayMessage: string;
+  bio: string;
+  profileStyle: AolTextStyle;
+  initialBuddyIds: string[];
+}
+
+export interface CreateNpcPayload {
+  name: string;
+  screenName: string;
+  avatar: string;
+  category?: string;
+  status?: AolStatus;
+  location: string;
+  occupation: string;
+  awayMessage: string;
+  bio: string;
+  profileStyle: AolTextStyle;
+  initialBuddyIds: string[];
+  aiEnabled?: boolean;
+  aiSystemPrompt?: string;
+  aiReplies?: string[];
+  aiWarnReactions?: string[];
+}
+
+export type UpdateNpcPayload = Partial<
+  Pick<
+    AolContact,
+    | "name"
+    | "screenName"
+    | "avatar"
+    | "category"
+    | "status"
+    | "location"
+    | "occupation"
+    | "awayMessage"
+    | "bio"
+    | "profileStyle"
+    | "aiEnabled"
+    | "aiSystemPrompt"
+    | "aiReplies"
+    | "aiWarnReactions"
+  >
+>;
+
 interface AolStoreState {
   contacts: AolContact[];
   selectedBuddyId: string;
   messages: AolMessage[];
   typingByContactId: Record<string, boolean>;
   unreadByContactId: Record<string, number>;
+  signedInContactByXpUser: Record<string, string | null>;
+  npcWizardOpen: boolean;
+  setNpcWizardOpen: (open: boolean) => void;
+  syncFromBackend: () => Promise<void>;
+  connectWebSocket: () => void;
   selectBuddy: (buddyId: string) => void;
+  signInAim: (
+    xpUserId: string,
+    screenName: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; contact?: AolContact }>;
+  signOutAim: (xpUserId: string) => void;
+  registerAimAccount: (
+    payload: RegisterAimPayload
+  ) => Promise<{ ok: boolean; error?: string; contact?: AolContact }>;
+  createNpcAccount: (
+    payload: CreateNpcPayload
+  ) => Promise<{ ok: boolean; error?: string; contact?: AolContact }>;
+  updateNpc: (npcId: string, updates: UpdateNpcPayload) => Promise<AolContact>;
+  addBuddyByScreenName: (
+    ownerContactId: string,
+    targetScreenName: string
+  ) => Promise<{ ok: boolean; error?: string; addedName?: string }>;
+  removeBuddy: (ownerContactId: string, targetContactId: string) => Promise<void>;
   sendMessage: (
     fromId: string,
     fromName: string,
@@ -56,29 +137,29 @@ interface AolStoreState {
     text: string,
     sentManuallyByMaster?: boolean,
     style?: AolTextStyle
-  ) => void;
+  ) => Promise<void>;
   updateContactProfile: (
     contactId: string,
     updates: Partial<
       Pick<
         AolContact,
-        "awayMessage" | "location" | "occupation" | "bio" | "status" | "profileStyle"
+        "avatar" | "awayMessage" | "location" | "occupation" | "bio" | "status" | "profileStyle"
       >
     >
-  ) => void;
-  toggleContactOnline: (contactId: string) => void;
-  toggleContactAi: (contactId: string) => void;
+  ) => Promise<void>;
+  toggleContactOnline: (contactId: string) => Promise<void>;
+  toggleContactAi: (contactId: string) => Promise<void>;
   warnContact: (
     fromId: string,
     fromName: string,
     targetId: string,
     anonymous?: boolean,
     isRetaliation?: boolean
-  ) => void;
-  resetWarnLevel: (contactId: string) => void;
+  ) => Promise<void>;
+  resetWarnLevel: (contactId: string) => Promise<void>;
   decayAllWarnLevels: () => void;
-  toggleBlockContact: (targetId: string) => void;
-  clearConversation: (userA: string, userB: string) => void;
+  toggleBlockContact: (targetId: string) => Promise<void>;
+  clearConversation: (userA: string, userB: string) => Promise<void>;
 }
 
 function formatTimeNow(): string {
@@ -86,26 +167,28 @@ function formatTimeNow(): string {
   return now.toTimeString().slice(0, 8);
 }
 
-const STORAGE_MESSAGES_KEY = "zakaria_aol_messages_v6";
-const STORAGE_CONTACTS_KEY = "zakaria_aol_contacts_v6";
-const CHANNEL_NAME = "zakaria_aol_realtime_channel";
+const STORAGE_MESSAGES_KEY = "oghea_aol_messages_v1";
+const STORAGE_CONTACTS_KEY = "oghea_aol_contacts_v1";
+const CHANNEL_NAME = "oghea_aol_realtime_channel";
 
 const INITIAL_CONTACTS: AolContact[] = [
   {
     id: "npc-1",
     name: "Detetive Silva",
     screenName: "silva_investigacoes",
+    password: "",
     category: "Contatos",
     status: "online",
     isNpc: true,
     avatar: "/xp/icons/676(32x32).png",
-    location: "Distrito Central - 4a Delegacia de Zakaria",
+    location: "Distrito Central - 4a Delegacia de Oghea",
     occupation: "Investigador Policial",
     memberSince: "Março de 2001",
     awayMessage: "Na delegacia revisando os arquivos de 2003.",
     bio: "Se tiver informacoes urgentes sobre o caso do Armazem 7, deixe mensagem direta. Nao envie arquivos suspeitos por aqui.",
     warnLevel: 0,
     blocked: false,
+    buddyIds: ["1", "npc-2"],
     profileStyle: {
       textColor: "#0d234a",
       bgColor: "#eef3fa",
@@ -114,7 +197,7 @@ const INITIAL_CONTACTS: AolContact[] = [
     aiEnabled: true,
     aiReplies: [
       "Nao fale sobre isso em canal aberto. Voce verificou o deposito bancario de ontem?",
-      "Interessante... Mas ainda falta o nome de quem assinou o documento na ZakariaNet.",
+      "Interessante... Mas ainda falta o nome de quem assinou o documento na OgheaNet.",
       "Me encontre perto do arquivo municipal se descobrir mais alguma coisa.",
       "Vou puxar a ficha desse suspeito aqui no terminal. Me da dois minutos.",
     ],
@@ -128,6 +211,7 @@ const INITIAL_CONTACTS: AolContact[] = [
     id: "npc-2",
     name: "Dona Helena",
     screenName: "helena_antiguidades",
+    password: "",
     category: "Contatos",
     status: "offline",
     isNpc: true,
@@ -136,9 +220,10 @@ const INITIAL_CONTACTS: AolContact[] = [
     occupation: "Antiquaria e Avaliadora",
     memberSince: "Julho de 2002",
     awayMessage: "Loja fechada. Volto amanha as 09h.",
-    bio: "Compra e venda de relogios antigos, moedas raras e documentos historicos de Zakaria. Atendimento somente com hora marcada.",
+    bio: "Compra e venda de relogios antigos, moedas raras e documentos historicos de Oghea. Atendimento somente com hora marcada.",
     warnLevel: 0,
     blocked: false,
+    buddyIds: ["1", "npc-1"],
     profileStyle: {
       textColor: "#4a154b",
       bgColor: "#fdf4ff",
@@ -156,19 +241,22 @@ const INITIAL_CONTACTS: AolContact[] = [
   },
   {
     id: "1",
+    ownerUserId: "1",
     name: "teste",
     screenName: "teste_xp2004",
+    password: "",
     category: "Jogadores",
     status: "online",
     isNpc: false,
     avatar: "/xp/avatars/chess.png",
-    location: "Zakaria",
-    occupation: "Morador de Zakaria",
+    location: "Oghea",
+    occupation: "Morador de Oghea",
     memberSince: "Janeiro de 2004",
     awayMessage: "~* Ouvindo Linkin Park - In The End no Winamp *~",
     bio: "Bem-vindo ao meu perfil do AIM!! Se nao responder e pq to jogando CS na lan house.",
     warnLevel: 0,
     blocked: false,
+    buddyIds: ["npc-1", "npc-2"],
     profileStyle: {
       textColor: "#00ff41",
       bgColor: "#0a0a0a",
@@ -186,7 +274,7 @@ const INITIAL_MESSAGES: AolMessage[] = [
     fromId: "npc-1",
     fromName: "Detetive Silva",
     toId: "1",
-    text: "Conseguiu acessar o computador? Preciso que voce olhe o seu extrato no Zakaria Bank.",
+    text: "Conseguiu acessar o computador? Preciso que voce olhe o seu extrato no Oghea Bank.",
     timestamp: "16:40:12",
     style: {
       textColor: "#0d234a",
@@ -210,6 +298,7 @@ const INITIAL_MESSAGES: AolMessage[] = [
 ];
 
 function loadSavedMessages(): AolMessage[] {
+  if (import.meta.env.PROD) return [];
   try {
     const raw = localStorage.getItem(STORAGE_MESSAGES_KEY);
     if (!raw) return INITIAL_MESSAGES;
@@ -220,6 +309,7 @@ function loadSavedMessages(): AolMessage[] {
 }
 
 function loadSavedContacts(): AolContact[] {
+  if (import.meta.env.PROD) return [];
   try {
     const raw = localStorage.getItem(STORAGE_CONTACTS_KEY);
     if (!raw) return INITIAL_CONTACTS;
@@ -230,6 +320,7 @@ function loadSavedContacts(): AolContact[] {
 }
 
 function saveAndBroadcastState(messages: AolMessage[], contacts: AolContact[]) {
+  if (import.meta.env.PROD) return;
   try {
     localStorage.setItem(STORAGE_MESSAGES_KEY, JSON.stringify(messages));
     localStorage.setItem(STORAGE_CONTACTS_KEY, JSON.stringify(contacts));
@@ -251,12 +342,81 @@ function broadcastTyping(contactId: string, isTyping: boolean) {
   }
 }
 
+function isBackendMode(): boolean {
+  return useSessionStore.getState().backendAvailable;
+}
+
+let activeWs: WebSocket | null = null;
+let reconnectTimer: number | null = null;
+
 export const useAolStore = create<AolStoreState>((set, get) => ({
   contacts: loadSavedContacts(),
   selectedBuddyId: "npc-1",
   messages: loadSavedMessages(),
   typingByContactId: {},
   unreadByContactId: {},
+  signedInContactByXpUser: {},
+  npcWizardOpen: false,
+
+  setNpcWizardOpen: (open) => set({ npcWizardOpen: open }),
+
+  syncFromBackend: async () => {
+    if (!isBackendMode()) return;
+    try {
+      const data = await apiFetch<{
+        contacts: AolContact[];
+        messages: AolMessage[];
+      }>("/api/aim/state");
+      set({ contacts: data.contacts, messages: data.messages });
+    } catch {
+      // Ignora erro temporario de sync
+    }
+  },
+
+  connectWebSocket: () => {
+    if (!isBackendMode() || typeof window === "undefined") return;
+    if (
+      activeWs &&
+      (activeWs.readyState === WebSocket.OPEN ||
+        activeWs.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+
+    const ws = new WebSocket(getWsUrl("/ws/aim"));
+    activeWs = ws;
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data?.type === "SYNC_AOL_STATE") {
+          set({
+            messages: data.messages,
+            contacts: data.contacts,
+          });
+        } else if (data?.type === "SYNC_AOL_TYPING") {
+          set((state) => ({
+            typingByContactId: {
+              ...state.typingByContactId,
+              [data.contactId]: Boolean(data.isTyping),
+            },
+          }));
+        }
+      } catch {
+        // Ignora frame malformado
+      }
+    };
+
+    ws.onclose = () => {
+      activeWs = null;
+      if (isBackendMode() && useSessionStore.getState().currentUser) {
+        if (reconnectTimer) window.clearTimeout(reconnectTimer);
+        reconnectTimer = window.setTimeout(() => {
+          useAolStore.getState().connectWebSocket();
+        }, 2500);
+      }
+    };
+  },
 
   selectBuddy: (buddyId) =>
     set((state) => ({
@@ -267,11 +427,437 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       },
     })),
 
-  sendMessage: (fromId, fromName, toId, text, sentManuallyByMaster = false, style) => {
+  signInAim: async (xpUserId, screenName, password) => {
+    if (isBackendMode()) {
+      const res = await apiFetch<{
+        ok: boolean;
+        error?: string;
+        contact?: AolContact;
+      }>("/api/aim/sign-in", {
+        method: "POST",
+        body: JSON.stringify({ screenName, password }),
+      });
+
+      if (res.ok && res.contact) {
+        set((state) => ({
+          signedInContactByXpUser: {
+            ...state.signedInContactByXpUser,
+            [xpUserId]: res.contact!.id,
+          },
+        }));
+        await get().syncFromBackend();
+      }
+      return res;
+    }
+
+    const normalized = screenName.trim().toLowerCase();
+    const found = get().contacts.find(
+      (c) =>
+        !c.isNpc &&
+        (c.screenName.toLowerCase() === normalized ||
+          c.name.toLowerCase() === normalized)
+    );
+
+    if (!found) {
+      return {
+        ok: false,
+        error:
+          "Screen Name nao encontrado. Clique em 'Get a Screen Name' para criar sua conta no AIM.",
+      };
+    }
+
+    if (found.password && found.password !== password) {
+      return { ok: false, error: "Senha incorreta para este Screen Name." };
+    }
+
+    const nextContacts: AolContact[] = get().contacts.map((c) =>
+      c.id === found.id ? { ...c, status: "online" } : c
+    );
+
+    set((state) => ({
+      contacts: nextContacts,
+      signedInContactByXpUser: {
+        ...state.signedInContactByXpUser,
+        [xpUserId]: found.id,
+      },
+    }));
+    saveAndBroadcastState(get().messages, nextContacts);
+
+    return { ok: true, contact: found };
+  },
+
+  signOutAim: (xpUserId) =>
+    set((state) => ({
+      signedInContactByXpUser: {
+        ...state.signedInContactByXpUser,
+        [xpUserId]: null,
+      },
+    })),
+
+  registerAimAccount: async (payload) => {
+    if (isBackendMode()) {
+      const res = await apiFetch<{
+        ok: boolean;
+        error?: string;
+        contact?: AolContact;
+      }>("/api/aim/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok && res.contact) {
+        set((state) => ({
+          signedInContactByXpUser: {
+            ...state.signedInContactByXpUser,
+            [payload.ownerUserId]: res.contact!.id,
+          },
+          selectedBuddyId: res.contact!.buddyIds[0] || "npc-1",
+        }));
+        await get().syncFromBackend();
+      }
+      return res;
+    }
+
+    const cleanScreenName = payload.screenName.trim().replace(/\s+/g, "_");
+    if (cleanScreenName.length < 3) {
+      return {
+        ok: false,
+        error: "Escolha um Screen Name com pelo menos 3 caracteres.",
+      };
+    }
+
+    const exists = get().contacts.some(
+      (c) => c.screenName.toLowerCase() === cleanScreenName.toLowerCase()
+    );
+    if (exists) {
+      return {
+        ok: false,
+        error: `O Screen Name "${cleanScreenName}" ja esta em uso. Escolha outro.`,
+      };
+    }
+
+    const newContact: AolContact = {
+      id: payload.ownerUserId,
+      ownerUserId: payload.ownerUserId,
+      name: payload.name.trim() || cleanScreenName,
+      screenName: cleanScreenName,
+      password: payload.password.trim(),
+      category: "Jogadores",
+      status: "online",
+      isNpc: false,
+      avatar: payload.avatar || "/xp/avatars/chess.png",
+      location: payload.location.trim() || "Oghea",
+      occupation: payload.occupation.trim() || "Novo Usuario AIM",
+      memberSince: "Novembro de 2004",
+      awayMessage: payload.awayMessage.trim() || "Acabei de criar meu AIM!",
+      bio: payload.bio.trim() || "Ola! Me adicione na sua Buddy List.",
+      warnLevel: 0,
+      blocked: false,
+      buddyIds:
+        payload.initialBuddyIds.length > 0
+          ? payload.initialBuddyIds
+          : ["npc-1"],
+      profileStyle: payload.profileStyle,
+      aiEnabled: false,
+      aiReplies: [],
+      aiWarnReactions: [],
+    };
+
+    const nextContacts = [
+      ...get().contacts.map((c) =>
+        c.isNpc && !c.buddyIds.includes(newContact.id)
+          ? { ...c, buddyIds: [...c.buddyIds, newContact.id] }
+          : c
+      ),
+      newContact,
+    ];
+
+    set((state) => ({
+      contacts: nextContacts,
+      signedInContactByXpUser: {
+        ...state.signedInContactByXpUser,
+        [payload.ownerUserId]: newContact.id,
+      },
+      selectedBuddyId: newContact.buddyIds[0] || "npc-1",
+    }));
+
+    saveAndBroadcastState(get().messages, nextContacts);
+    return { ok: true, contact: newContact };
+  },
+
+  createNpcAccount: async (payload) => {
+    if (isBackendMode()) {
+      const res = await apiFetch<{
+        ok: boolean;
+        error?: string;
+        contact?: AolContact;
+      }>("/api/aim/npcs", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok && res.contact) {
+        const created = res.contact;
+        set((state) => ({
+          contacts: [
+            ...state.contacts.filter((c) => c.id !== created.id),
+            created,
+          ],
+          npcWizardOpen: false,
+        }));
+        useSessionStore.getState().switchPersona({
+          id: created.id,
+          ownerDiscordId:
+            useSessionStore.getState().discordSession?.discordId || "master",
+          name: created.name,
+          avatar: created.avatar,
+          role: "player",
+          isNpc: true,
+        });
+      }
+      return res;
+    }
+
+    const cleanScreenName = payload.screenName.trim().replace(/\s+/g, "_");
+    if (cleanScreenName.length < 3) {
+      return {
+        ok: false,
+        error: "Escolha um Screen Name com pelo menos 3 caracteres.",
+      };
+    }
+    const exists = get().contacts.some(
+      (c) => c.screenName.toLowerCase() === cleanScreenName.toLowerCase()
+    );
+    if (exists) {
+      return {
+        ok: false,
+        error: `O Screen Name "${cleanScreenName}" ja esta em uso. Escolha outro.`,
+      };
+    }
+
+    const npcId = `npc-${Date.now()}`;
+    const newNpc: AolContact = {
+      id: npcId,
+      name: payload.name.trim() || cleanScreenName,
+      screenName: cleanScreenName,
+      password: "",
+      category: payload.category || "Contatos",
+      status: payload.status || "online",
+      isNpc: true,
+      avatar: payload.avatar || "/xp/icons/676(32x32).png",
+      location: payload.location.trim() || "Oghea",
+      occupation: payload.occupation.trim() || "Morador de Oghea",
+      memberSince: "Dezembro de 2004",
+      awayMessage: payload.awayMessage.trim(),
+      bio: payload.bio.trim(),
+      warnLevel: 0,
+      blocked: false,
+      buddyIds: payload.initialBuddyIds,
+      profileStyle: payload.profileStyle,
+      aiEnabled: payload.aiEnabled ?? true,
+      aiSystemPrompt: payload.aiSystemPrompt || "",
+      aiReplies: payload.aiReplies?.length
+        ? payload.aiReplies
+        : ["Acabei de entrar no AIM. Ja te respondo."],
+      aiWarnReactions: payload.aiWarnReactions?.length
+        ? payload.aiWarnReactions
+        : ["Por que me deu um Warn?! Toma um de volta!"],
+    };
+
+    const nextContacts = [
+      ...get().contacts.map((c) =>
+        payload.initialBuddyIds.includes(c.id) && !c.buddyIds.includes(npcId)
+          ? { ...c, buddyIds: [...c.buddyIds, npcId] }
+          : c
+      ),
+      newNpc,
+    ];
+    set({ contacts: nextContacts, npcWizardOpen: false });
+    saveAndBroadcastState(get().messages, nextContacts);
+    useSessionStore.getState().switchPersona({
+      id: newNpc.id,
+      ownerDiscordId: "master",
+      name: newNpc.name,
+      avatar: newNpc.avatar,
+      role: "player",
+      isNpc: true,
+    });
+    return { ok: true, contact: newNpc };
+  },
+
+  updateNpc: async (npcId, updates) => {
+    const prevContacts = get().contacts;
+    const optimisticContacts = prevContacts.map((c) =>
+      c.id === npcId ? { ...c, ...updates } : c
+    );
+    set({ contacts: optimisticContacts });
+
+    const sessionState = useSessionStore.getState();
+    const updatedTarget = optimisticContacts.find((c) => c.id === npcId);
+    if (updatedTarget && sessionState.actingAs?.id === npcId) {
+      sessionState.switchPersona({
+        ...sessionState.actingAs,
+        name: updatedTarget.name,
+        avatar: updatedTarget.avatar,
+      });
+    }
+
+    if (isBackendMode()) {
+      try {
+        const saved = await apiFetch<AolContact>(`/api/aim/npcs/${npcId}`, {
+          method: "PATCH",
+          body: JSON.stringify(updates),
+        });
+        set((state) => ({
+          contacts: state.contacts.map((c) => (c.id === npcId ? saved : c)),
+        }));
+        const curSession = useSessionStore.getState();
+        if (curSession.actingAs?.id === npcId) {
+          curSession.switchPersona({
+            ...curSession.actingAs,
+            name: saved.name,
+            avatar: saved.avatar,
+          });
+        }
+        return saved;
+      } catch (err) {
+        set({ contacts: prevContacts });
+        throw err;
+      }
+    }
+
+    saveAndBroadcastState(get().messages, optimisticContacts);
+    if (!updatedTarget) {
+      throw new Error("NPC nao encontrado.");
+    }
+    return updatedTarget;
+  },
+
+  addBuddyByScreenName: async (ownerContactId, targetScreenName) => {
+    if (isBackendMode()) {
+      const res = await apiFetch<{
+        ok: boolean;
+        error?: string;
+        addedName?: string;
+      }>("/api/aim/buddies/add", {
+        method: "POST",
+        body: JSON.stringify({ ownerContactId, targetScreenName }),
+      });
+      if (res.ok) await get().syncFromBackend();
+      return res;
+    }
+
+    const clean = targetScreenName.trim().toLowerCase();
+    if (!clean) {
+      return { ok: false, error: "Digite um Screen Name valido." };
+    }
+
+    const target = get().contacts.find(
+      (c) =>
+        c.screenName.toLowerCase() === clean ||
+        c.name.toLowerCase() === clean
+    );
+    if (!target) {
+      return {
+        ok: false,
+        error: `Nenhum usuario encontrado com o Screen Name "${targetScreenName}".`,
+      };
+    }
+    if (target.id === ownerContactId) {
+      return { ok: false, error: "Voce nao pode adicionar a si mesmo." };
+    }
+
+    const owner = get().contacts.find((c) => c.id === ownerContactId);
+    if (owner?.buddyIds.includes(target.id)) {
+      return { ok: false, error: `${target.name} ja esta na sua Buddy List.` };
+    }
+
+    const nextContacts = get().contacts.map((c) =>
+      c.id === ownerContactId
+        ? { ...c, buddyIds: [...(c.buddyIds || []), target.id] }
+        : c
+    );
+
+    set({ contacts: nextContacts });
+    saveAndBroadcastState(get().messages, nextContacts);
+    return { ok: true, addedName: `${target.name} (${target.screenName})` };
+  },
+
+  removeBuddy: async (ownerContactId, targetContactId) => {
+    if (isBackendMode()) {
+      await apiFetch<{ ok: boolean }>("/api/aim/buddies/remove", {
+        method: "POST",
+        body: JSON.stringify({ ownerContactId, targetContactId }),
+      });
+      await get().syncFromBackend();
+      return;
+    }
+
+    set((state) => {
+      const nextContacts = state.contacts.map((c) =>
+        c.id === ownerContactId
+          ? {
+              ...c,
+              buddyIds: (c.buddyIds || []).filter((id) => id !== targetContactId),
+            }
+          : c
+      );
+      saveAndBroadcastState(state.messages, nextContacts);
+      return { contacts: nextContacts };
+    });
+  },
+
+  sendMessage: async (
+    fromId,
+    fromName,
+    toId,
+    text,
+    sentManuallyByMaster = false,
+    style
+  ) => {
     const trimmed = text.trim();
     if (!trimmed) return;
 
-    // Verifica se o remetente esta com 100% de Warn Level (conta silenciada pelo AIM)
+    if (isBackendMode()) {
+      const tempId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const optimisticMsg: AolMessage = {
+        id: tempId,
+        fromId,
+        fromName,
+        toId,
+        text: trimmed,
+        timestamp: formatTimeNow(),
+        style,
+      };
+      set((state) => ({ messages: [...state.messages, optimisticMsg] }));
+      try {
+        const savedMsg = await apiFetch<AolMessage>("/api/aim/messages", {
+          method: "POST",
+          body: JSON.stringify({
+            fromId,
+            fromName,
+            toId,
+            text: trimmed,
+            sentManuallyByMaster,
+            style: style || null,
+          }),
+        });
+        set((state) => {
+          const alreadySynced = state.messages.some((m) => m.id === savedMsg.id);
+          const nextMsgs = alreadySynced
+            ? state.messages.filter((m) => m.id !== tempId)
+            : state.messages.map((m) => (m.id === tempId ? savedMsg : m));
+          return { messages: nextMsgs };
+        });
+      } catch (err) {
+        set((state) => ({
+          messages: state.messages.filter((m) => m.id !== tempId),
+        }));
+        throw err;
+      }
+      return;
+    }
+
     const senderContact = get().contacts.find((c) => c.id === fromId);
     if (senderContact && (senderContact.warnLevel || 0) >= 100) {
       return;
@@ -360,38 +946,96 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
     }
   },
 
-  updateContactProfile: (contactId, updates) =>
-    set((state) => {
-      const nextContacts: AolContact[] = state.contacts.map((c) =>
-        c.id === contactId ? { ...c, ...updates } : c
-      );
-      saveAndBroadcastState(state.messages, nextContacts);
-      return { contacts: nextContacts };
-    }),
+  updateContactProfile: async (contactId, updates) => {
+    const prevContacts = get().contacts;
+    const nextContacts: AolContact[] = prevContacts.map((c) =>
+      c.id === contactId ? { ...c, ...updates } : c
+    );
+    set({ contacts: nextContacts });
 
-  toggleContactOnline: (contactId) =>
-    set((state) => {
-      const nextContacts: AolContact[] = state.contacts.map((c) =>
-        c.id === contactId
-          ? { ...c, status: c.status === "online" ? "offline" : "online" }
-          : c
-      );
-      saveAndBroadcastState(state.messages, nextContacts);
-      return { contacts: nextContacts };
-    }),
+    if (isBackendMode()) {
+      try {
+        const saved = await apiFetch<AolContact>(`/api/aim/profile/${contactId}`, {
+          method: "PATCH",
+          body: JSON.stringify(updates),
+        });
+        set((state) => ({
+          contacts: state.contacts.map((c) => (c.id === contactId ? saved : c)),
+        }));
+      } catch (err) {
+        set({ contacts: prevContacts });
+        throw err;
+      }
+      return;
+    }
 
-  toggleContactAi: (contactId) =>
-    set((state) => ({
-      contacts: (() => {
-        const nextContacts = state.contacts.map((c) =>
-          c.id === contactId ? { ...c, aiEnabled: !c.aiEnabled } : c
+    saveAndBroadcastState(get().messages, nextContacts);
+  },
+
+  toggleContactOnline: async (contactId) => {
+    const prevContacts = get().contacts;
+    const nextContacts: AolContact[] = prevContacts.map((c) =>
+      c.id === contactId
+        ? { ...c, status: c.status === "online" ? "offline" : "online" }
+        : c
+    );
+    set({ contacts: nextContacts });
+
+    if (isBackendMode()) {
+      try {
+        await apiFetch<{ ok: boolean }>(
+          `/api/aim/contacts/${contactId}/toggle-online`,
+          { method: "POST" }
         );
-        saveAndBroadcastState(state.messages, nextContacts);
-        return nextContacts;
-      })(),
-    })),
+      } catch (err) {
+        set({ contacts: prevContacts });
+        throw err;
+      }
+      return;
+    }
 
-  warnContact: (fromId, fromName, targetId, anonymous = false, isRetaliation = false) => {
+    saveAndBroadcastState(get().messages, nextContacts);
+  },
+
+  toggleContactAi: async (contactId) => {
+    const prevContacts = get().contacts;
+    const nextContacts = prevContacts.map((c) =>
+      c.id === contactId ? { ...c, aiEnabled: !c.aiEnabled } : c
+    );
+    set({ contacts: nextContacts });
+
+    if (isBackendMode()) {
+      try {
+        await apiFetch<{ ok: boolean }>(
+          `/api/aim/contacts/${contactId}/toggle-ai`,
+          { method: "POST" }
+        );
+      } catch (err) {
+        set({ contacts: prevContacts });
+        throw err;
+      }
+      return;
+    }
+
+    saveAndBroadcastState(get().messages, nextContacts);
+  },
+
+  warnContact: async (
+    fromId,
+    fromName,
+    targetId,
+    anonymous = false,
+    isRetaliation = false
+  ) => {
+    if (isBackendMode()) {
+      await apiFetch<{ ok: boolean }>("/api/aim/warn", {
+        method: "POST",
+        body: JSON.stringify({ fromId, fromName, targetId, anonymous }),
+      });
+      await get().syncFromBackend();
+      return;
+    }
+
     const increment = anonymous ? 5 : 20;
     let nextLevel = 0;
     let targetName = "";
@@ -432,7 +1076,6 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
     set({ contacts: nextContacts, messages: nextMessages });
     saveAndBroadcastState(nextMessages, nextContacts);
 
-    // Se o jogador deu um Warn (nao-anonimo) em um NPC Online com IA ativa, o NPC revida com uma Warn War!
     const targetNpc = nextContacts.find((c) => c.id === targetId);
     if (
       !isRetaliation &&
@@ -472,24 +1115,38 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
         set({ messages: msgsWithAngry });
         saveAndBroadcastState(msgsWithAngry, get().contacts);
 
-        // Se nao foi anonimo, o NPC devolve o Warn no jogador ("Warn War"!)
         if (!anonymous) {
-          get().warnContact(currentNpc.id, currentNpc.name, fromId, false, true);
+          void get().warnContact(currentNpc.id, currentNpc.name, fromId, false, true);
         }
       }, 1200);
     }
   },
 
-  resetWarnLevel: (contactId) =>
-    set((state) => {
-      const nextContacts = state.contacts.map((c) =>
-        c.id === contactId ? { ...c, warnLevel: 0 } : c
-      );
-      saveAndBroadcastState(state.messages, nextContacts);
-      return { contacts: nextContacts };
-    }),
+  resetWarnLevel: async (contactId) => {
+    const prevContacts = get().contacts;
+    const nextContacts = prevContacts.map((c) =>
+      c.id === contactId ? { ...c, warnLevel: 0 } : c
+    );
+    set({ contacts: nextContacts });
 
-  decayAllWarnLevels: () =>
+    if (isBackendMode()) {
+      try {
+        await apiFetch<{ ok: boolean }>(
+          `/api/aim/contacts/${contactId}/reset-warn`,
+          { method: "POST" }
+        );
+      } catch (err) {
+        set({ contacts: prevContacts });
+        throw err;
+      }
+      return;
+    }
+
+    saveAndBroadcastState(get().messages, nextContacts);
+  },
+
+  decayAllWarnLevels: () => {
+    if (isBackendMode()) return;
     set((state) => {
       const hasAnyWarn = state.contacts.some((c) => (c.warnLevel || 0) > 0);
       if (!hasAnyWarn) return state;
@@ -501,35 +1158,65 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       );
       saveAndBroadcastState(state.messages, nextContacts);
       return { contacts: nextContacts };
-    }),
+    });
+  },
 
-  toggleBlockContact: (targetId) =>
-    set((state) => {
-      const nextContacts = state.contacts.map((c) =>
-        c.id === targetId ? { ...c, blocked: !c.blocked } : c
-      );
-      saveAndBroadcastState(state.messages, nextContacts);
-      return { contacts: nextContacts };
-    }),
+  toggleBlockContact: async (targetId) => {
+    const prevContacts = get().contacts;
+    const nextContacts = prevContacts.map((c) =>
+      c.id === targetId ? { ...c, blocked: !c.blocked } : c
+    );
+    set({ contacts: nextContacts });
 
-  clearConversation: (userA, userB) =>
-    set((state) => {
-      const nextMessages = state.messages.filter(
-        (m) =>
-          !(
-            (m.fromId === userA && m.toId === userB) ||
-            (m.fromId === userB && m.toId === userA)
-          )
-      );
-      saveAndBroadcastState(nextMessages, state.contacts);
-      return { messages: nextMessages };
-    }),
+    if (isBackendMode()) {
+      try {
+        await apiFetch<{ ok: boolean }>(
+          `/api/aim/contacts/${targetId}/toggle-block`,
+          { method: "POST" }
+        );
+      } catch (err) {
+        set({ contacts: prevContacts });
+        throw err;
+      }
+      return;
+    }
+
+    saveAndBroadcastState(get().messages, nextContacts);
+  },
+
+  clearConversation: async (userA, userB) => {
+    const prevMessages = get().messages;
+    const nextMessages = prevMessages.filter(
+      (m) =>
+        !(
+          (m.fromId === userA && m.toId === userB) ||
+          (m.fromId === userB && m.toId === userA)
+        )
+    );
+    set({ messages: nextMessages });
+
+    if (isBackendMode()) {
+      try {
+        await apiFetch<{ ok: boolean }>(
+          `/api/aim/messages?userA=${encodeURIComponent(userA)}&userB=${encodeURIComponent(userB)}`,
+          { method: "DELETE" }
+        );
+      } catch (err) {
+        set({ messages: prevMessages });
+        throw err;
+      }
+      return;
+    }
+
+    saveAndBroadcastState(nextMessages, get().contacts);
+  },
 }));
 
 if (typeof window !== "undefined") {
   if (typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel(CHANNEL_NAME);
     channel.onmessage = (event) => {
+      if (isBackendMode()) return;
       const data = event.data;
       if (data?.type === "SYNC_AOL_STATE") {
         useAolStore.setState({
@@ -548,6 +1235,7 @@ if (typeof window !== "undefined") {
   }
 
   window.addEventListener("storage", (event) => {
+    if (isBackendMode()) return;
     if (event.key === STORAGE_MESSAGES_KEY && event.newValue) {
       try {
         useAolStore.setState({ messages: JSON.parse(event.newValue) });

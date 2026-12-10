@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { useSessionStore } from "./stores/useSessionStore";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { type UserProfile, useSessionStore } from "./stores/useSessionStore";
 import { useWindowStore } from "./stores/useWindowStore";
 import { useAolStore } from "./stores/useAolStore";
 import { FEATURES } from "./config/features";
@@ -16,26 +16,145 @@ import type { AppWindowId } from "./stores/useWindowStore";
 import { AolMessenger } from "./apps/aol-messenger/AolMessenger";
 import "./components/desktop/Desktop.css";
 
+type DesktopIconPosition = { x: number; y: number };
+
+interface DesktopPrefs {
+  sortMode: IconSortMode;
+  autoArrange: boolean;
+  alignToGrid: boolean;
+  showIcons: boolean;
+  positions: Record<string, DesktopIconPosition>;
+}
+
+const DESKTOP_PREFS_PREFIX = "oghea_desktop_prefs_";
+const ICON_SLOT_WIDTH = 100;
+const ICON_SLOT_HEIGHT = 92;
+const ICON_MARGIN = 12;
+const ICON_GRID = 16;
+const TASKBAR_HEIGHT = 34;
+const ICON_WIDTH = 92;
+
+function loadDesktopPrefs(accountId: string): DesktopPrefs | null {
+  try {
+    const raw = localStorage.getItem(`${DESKTOP_PREFS_PREFIX}${accountId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DesktopPrefs>;
+    const positions: Record<string, DesktopIconPosition> = {};
+    for (const [id, pos] of Object.entries(parsed.positions || {})) {
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        positions[id] = { x: Number(pos.x), y: Number(pos.y) };
+      }
+    }
+    return {
+      sortMode:
+        parsed.sortMode === "name" ||
+        parsed.sortMode === "size" ||
+        parsed.sortMode === "modified"
+          ? parsed.sortMode
+          : "type",
+      autoArrange: parsed.autoArrange !== false,
+      alignToGrid: parsed.alignToGrid !== false,
+      showIcons: parsed.showIcons !== false,
+      positions,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveDesktopPrefs(accountId: string, prefs: DesktopPrefs) {
+  try {
+    localStorage.setItem(
+      `${DESKTOP_PREFS_PREFIX}${accountId}`,
+      JSON.stringify(prefs)
+    );
+  } catch {
+    // Ignora quota ou storage bloqueado
+  }
+}
+
+const DEFAULT_DESKTOP_PREFS: DesktopPrefs = {
+  sortMode: "type",
+  autoArrange: true,
+  alignToGrid: true,
+  showIcons: true,
+  positions: {},
+};
+
 function App() {
   const user = useSessionStore((state) => state.currentUser);
   const actingAs = useSessionStore((state) => state.actingAs);
   const backendAvailable = useSessionStore((state) => state.backendAvailable);
   const initAuth = useSessionStore((state) => state.initAuth);
+  const syncActingAs = useSessionStore((state) => state.syncActingAs);
   const openWindow = useWindowStore((state) => state.openWindow);
 
+  const contacts = useAolStore((state) => state.contacts);
   const syncFromBackend = useAolStore((state) => state.syncFromBackend);
   const connectWebSocket = useAolStore((state) => state.connectWebSocket);
 
   const [masterTab, setMasterTab] = useState<"fichas" | "social" | "banco" | "ia">("ia");
 
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
-  const [sortMode, setSortMode] = useState<IconSortMode>("type");
-  const [autoArrange, setAutoArrange] = useState(true);
-  const [alignToGrid, setAlignToGrid] = useState(true);
-  const [showIcons, setShowIcons] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [propsOpen, setPropsOpen] = useState(false);
+  const [viewport, setViewport] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  const [draggingIconId, setDraggingIconId] = useState<string | null>(null);
+  const dragState = useRef<{
+    id: string;
+    offsetX: number;
+    offsetY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressIconClick = useRef(false);
   const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
+  const userId = user?.id;
+
+  const [desktopPrefsState, setDesktopPrefsState] = useState<{
+    ownerId: string | null;
+    prefs: DesktopPrefs;
+  }>({ ownerId: null, prefs: DEFAULT_DESKTOP_PREFS });
+
+  const desktopOwnerId = userId ?? null;
+  if (desktopPrefsState.ownerId !== desktopOwnerId) {
+    setDesktopPrefsState({
+      ownerId: desktopOwnerId,
+      prefs: userId
+        ? loadDesktopPrefs(userId) || DEFAULT_DESKTOP_PREFS
+        : DEFAULT_DESKTOP_PREFS,
+    });
+  }
+
+  const {
+    sortMode,
+    autoArrange,
+    alignToGrid,
+    showIcons,
+    positions: iconPositions,
+  } = desktopPrefsState.prefs;
+
+  const updateDesktopPrefs = (patch: Partial<DesktopPrefs>) => {
+    setDesktopPrefsState((state) => ({
+      ...state,
+      prefs: { ...state.prefs, ...patch },
+    }));
+  };
+
+  const setIconPositions = (
+    updater: (
+      prev: Record<string, DesktopIconPosition>
+    ) => Record<string, DesktopIconPosition>
+  ) => {
+    setDesktopPrefsState((state) => ({
+      ...state,
+      prefs: { ...state.prefs, positions: updater(state.prefs.positions) },
+    }));
+  };
 
   const handleRefreshDesktop = () => {
     setRefreshing(true);
@@ -69,6 +188,34 @@ function App() {
     }
   }, [user, backendAvailable, syncFromBackend, connectWebSocket]);
 
+  useEffect(() => {
+    if (user?.role !== "master") return;
+    const npcs: UserProfile[] = contacts
+      .filter((c) => c.isNpc)
+      .map((c) => ({
+        id: c.id,
+        ownerDiscordId: user.ownerDiscordId,
+        name: c.name,
+        avatar: c.avatar,
+        role: "player",
+        isNpc: true,
+      }));
+    syncActingAs(npcs);
+  }, [user, contacts, syncActingAs]);
+
+  useEffect(() => {
+    if (userId && desktopPrefsState.ownerId === userId) {
+      saveDesktopPrefs(userId, desktopPrefsState.prefs);
+    }
+  }, [userId, desktopPrefsState]);
+
+  useEffect(() => {
+    const handleResize = () =>
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
   if (!user) {
     return <LoginScreen />;
   }
@@ -101,6 +248,131 @@ function App() {
       ? [...desktopIcons].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))
       : desktopIcons;
 
+  const iconAreaHeight = Math.max(
+    ICON_SLOT_HEIGHT,
+    viewport.height - TASKBAR_HEIGHT
+  );
+  const rowsPerColumn = Math.max(
+    1,
+    Math.floor((iconAreaHeight - ICON_MARGIN * 2) / ICON_SLOT_HEIGHT)
+  );
+  const defaultIconPositions: Record<string, DesktopIconPosition> = {};
+  sortedDesktopIcons.forEach((item, index) => {
+    const column = Math.floor(index / rowsPerColumn);
+    const row = index % rowsPerColumn;
+    defaultIconPositions[item.id] = {
+      x: ICON_MARGIN + column * ICON_SLOT_WIDTH,
+      y: ICON_MARGIN + row * ICON_SLOT_HEIGHT,
+    };
+  });
+
+  const effectiveIconPositions: Record<string, DesktopIconPosition> = {};
+  for (const item of sortedDesktopIcons) {
+    effectiveIconPositions[item.id] = autoArrange
+      ? defaultIconPositions[item.id]
+      : iconPositions[item.id] || defaultIconPositions[item.id];
+  }
+
+  const clampIconPosition = (pos: DesktopIconPosition): DesktopIconPosition => ({
+    x: Math.max(0, Math.min(pos.x, viewport.width - ICON_WIDTH)),
+    y: Math.max(
+      0,
+      Math.min(pos.y, viewport.height - TASKBAR_HEIGHT - ICON_SLOT_HEIGHT)
+    ),
+  });
+
+  const gridSnap = (pos: DesktopIconPosition): DesktopIconPosition =>
+    alignToGrid
+      ? {
+          x: Math.round(pos.x / ICON_GRID) * ICON_GRID,
+          y: Math.round(pos.y / ICON_GRID) * ICON_GRID,
+        }
+      : pos;
+
+  const handleIconPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    iconId: string
+  ) => {
+    if (e.button !== 0 || autoArrange) return;
+    const pos = effectiveIconPositions[iconId];
+    dragState.current = {
+      id: iconId,
+      offsetX: e.clientX - pos.x,
+      offsetY: e.clientY - pos.y,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    };
+    setDraggingIconId(iconId);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleIconPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragState.current;
+    if (!drag) return;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) {
+        return;
+      }
+      drag.moved = true;
+    }
+    const next = clampIconPosition({
+      x: e.clientX - drag.offsetX,
+      y: e.clientY - drag.offsetY,
+    });
+    setIconPositions((prev) => ({ ...prev, [drag.id]: next }));
+  };
+
+  const handleIconPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragState.current;
+    if (!drag) return;
+    dragState.current = null;
+    setDraggingIconId(null);
+    if (!drag.moved) return;
+    suppressIconClick.current = true;
+    const released = clampIconPosition({
+      x: e.clientX - drag.offsetX,
+      y: e.clientY - drag.offsetY,
+    });
+    setIconPositions((prev) => ({
+      ...prev,
+      [drag.id]: gridSnap(released),
+    }));
+    window.setTimeout(() => {
+      suppressIconClick.current = false;
+    }, 0);
+  };
+
+  const handleIconPointerCancel = () => {
+    dragState.current = null;
+    setDraggingIconId(null);
+  };
+
+  const handleToggleAutoArrange = () => {
+    if (autoArrange) {
+      setIconPositions((prev) => ({ ...prev, ...effectiveIconPositions }));
+    }
+    updateDesktopPrefs({ autoArrange: !autoArrange });
+  };
+
+  const handleToggleAlignToGrid = () => {
+    const next = !alignToGrid;
+    if (next && !autoArrange) {
+      setIconPositions((prev) => {
+        const updated = { ...prev };
+        for (const item of sortedDesktopIcons) {
+          const pos = prev[item.id] || defaultIconPositions[item.id];
+          updated[item.id] = {
+            x: Math.round(pos.x / ICON_GRID) * ICON_GRID,
+            y: Math.round(pos.y / ICON_GRID) * ICON_GRID,
+          };
+        }
+        return updated;
+      });
+    }
+    updateDesktopPrefs({ alignToGrid: next });
+  };
+
   return (
     <div className="xp-desktop" onContextMenu={handleDesktopContextMenu}>
       {/* 1. Ícones da Área de Trabalho (42px) */}
@@ -109,8 +381,21 @@ function App() {
           {sortedDesktopIcons.map((item) => (
             <button
               key={item.id}
-              className="xp-desktop-icon"
-              onClick={() => openWindow(item.windowId)}
+              className={`xp-desktop-icon ${
+                autoArrange ? "arranged" : "draggable"
+              } ${draggingIconId === item.id ? "dragging" : ""}`}
+              style={{
+                left: effectiveIconPositions[item.id].x,
+                top: effectiveIconPositions[item.id].y,
+              }}
+              onClick={() => {
+                if (suppressIconClick.current) return;
+                openWindow(item.windowId);
+              }}
+              onPointerDown={(e) => handleIconPointerDown(e, item.id)}
+              onPointerMove={handleIconPointerMove}
+              onPointerUp={handleIconPointerUp}
+              onPointerCancel={handleIconPointerCancel}
             >
               <span className="xp-desktop-icon-glyph">
                 <XpIcon name={item.icon} size={item.size} />
@@ -292,10 +577,12 @@ function App() {
           autoArrange={autoArrange}
           alignToGrid={alignToGrid}
           showIcons={showIcons}
-          onSort={setSortMode}
-          onToggleAutoArrange={() => setAutoArrange((v) => !v)}
-          onToggleAlignToGrid={() => setAlignToGrid((v) => !v)}
-          onToggleShowIcons={() => setShowIcons((v) => !v)}
+          onSort={(mode) => updateDesktopPrefs({ sortMode: mode })}
+          onToggleAutoArrange={handleToggleAutoArrange}
+          onToggleAlignToGrid={handleToggleAlignToGrid}
+          onToggleShowIcons={() =>
+            updateDesktopPrefs({ showIcons: !showIcons })
+          }
           onRefresh={handleRefreshDesktop}
           onProperties={() => setPropsOpen(true)}
           onClose={closeCtxMenu}

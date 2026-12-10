@@ -13,17 +13,15 @@
 }
 
 .xp-desktop-icons {
-  display: flex;
-  flex-direction: column;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding: 16px;
-  max-height: calc(100vh - 45px);
-  width: fit-content;
+  position: absolute;
+  inset: 0 0 34px 0;
+  pointer-events: none;
 }
 
 .xp-desktop-icon {
+  position: absolute;
   width: 92px;
+  min-height: 80px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -37,6 +35,21 @@
   cursor: pointer;
   text-align: center;
   min-width: unset !important;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.xp-desktop-icon.arranged {
+  cursor: default;
+}
+
+.xp-desktop-icon.draggable {
+  cursor: grab;
+}
+
+.xp-desktop-icon.dragging {
+  cursor: grabbing;
+  opacity: 0.85;
 }
 
 .xp-desktop-icon:hover {

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  MASTER_NPCS,
   type UserProfile,
   XP_AVATAR_OPTIONS,
   useSessionStore,
@@ -93,7 +92,7 @@ export function AolMessenger() {
   const [regTextColor, setRegTextColor] = useState("#000000");
   const [regBgColor, setRegBgColor] = useState("#ffffff");
   const [regFont, setRegFont] = useState("Tahoma, sans-serif");
-  const [regInitialBuddies, setRegInitialBuddies] = useState<string[]>(["npc-1"]);
+  const [regInitialBuddies, setRegInitialBuddies] = useState<string[]>([]);
   const [regExtraScreenName, setRegExtraScreenName] = useState("");
   const [regAvatar, setRegAvatar] = useState(XP_AVATAR_OPTIONS[1].src);
   const [regAiEnabled, setRegAiEnabled] = useState(true);
@@ -158,17 +157,14 @@ export function AolMessenger() {
 
   const isMaster = currentUser?.role === "master";
   const npcContacts = contacts.filter((c) => c.isNpc);
-  const dynamicNpcs: UserProfile[] =
-    npcContacts.length > 0
-      ? npcContacts.map((c) => ({
-          id: c.id,
-          ownerDiscordId: currentUser?.ownerDiscordId || "master",
-          name: c.name,
-          avatar: c.avatar,
-          role: "player",
-          isNpc: true,
-        }))
-      : MASTER_NPCS;
+  const dynamicNpcs: UserProfile[] = npcContacts.map((c) => ({
+    id: c.id,
+    ownerDiscordId: currentUser?.ownerDiscordId || "master",
+    name: c.name,
+    avatar: c.avatar,
+    role: "player",
+    isNpc: true,
+  }));
 
   const signedInAimId = currentUser
     ? signedInContactByXpUser[currentUser.id] || null
@@ -345,7 +341,11 @@ export function AolMessenger() {
       setRegTextColor("#000000");
       setRegBgColor("#ffffff");
       setRegFont("Tahoma, sans-serif");
-      setRegInitialBuddies(["npc-1"]);
+      setRegInitialBuddies(
+        contacts
+          .filter((c) => c.isNpc && c.isStarter)
+          .map((c) => c.id)
+      );
     }
     setRegExtraScreenName("");
     setRegError("");

@@ -32,25 +32,6 @@ export const XP_AVATAR_OPTIONS = [
   { id: "winamp", label: "Winamp", src: "/xp/icons/winamp.png" },
 ];
 
-export const MASTER_NPCS: UserProfile[] = [
-  {
-    id: "npc-1",
-    ownerDiscordId: "discord-fntsma",
-    name: "Detetive Silva",
-    avatar: "/xp/icons/676(32x32).png",
-    role: "player",
-    isNpc: true,
-  },
-  {
-    id: "npc-2",
-    ownerDiscordId: "discord-fntsma",
-    name: "Dona Helena",
-    avatar: "/xp/icons/307(32x32).png",
-    role: "player",
-    isNpc: true,
-  },
-];
-
 const INITIAL_ACCOUNTS: UserProfile[] = [
   {
     id: "1",
@@ -129,6 +110,7 @@ interface SessionState {
     avatarSrc: string
   ) => Promise<UserProfile>;
   switchPersona: (targetNpc: UserProfile) => void;
+  syncActingAs: (npcs: UserProfile[]) => void;
 }
 
 export const useSessionStore = create<SessionState>((set, get) => ({
@@ -248,7 +230,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   login: (user: UserProfile) =>
     set({
       currentUser: user,
-      actingAs: user.role === "master" ? MASTER_NPCS[0] : user,
+      actingAs: user.role === "master" ? null : user,
     }),
 
   logoff: () => set({ currentUser: null, actingAs: null }),
@@ -307,6 +289,20 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         return state;
       }
       return { actingAs: targetNpc };
+    }),
+
+  syncActingAs: (npcs: UserProfile[]) =>
+    set((state) => {
+      if (state.currentUser?.role !== "master") return state;
+      const current = state.actingAs;
+      const live = current ? npcs.find((npc) => npc.id === current.id) : undefined;
+      if (!live) {
+        return { actingAs: npcs[0] || null };
+      }
+      if (current && live.name === current.name && live.avatar === current.avatar) {
+        return state;
+      }
+      return { actingAs: live };
     }),
 }));
 

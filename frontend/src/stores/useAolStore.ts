@@ -22,6 +22,8 @@ export interface AolContact {
   category: string;
   status: AolStatus;
   isNpc: boolean;
+  isPublic: boolean;
+  isStarter: boolean;
   avatar: string;
   location: string;
   occupation: string;
@@ -68,6 +70,8 @@ export interface CreateNpcPayload {
   avatar: string;
   category?: string;
   status?: AolStatus;
+  isPublic?: boolean;
+  isStarter?: boolean;
   location: string;
   occupation: string;
   awayMessage: string;
@@ -88,6 +92,8 @@ export type UpdateNpcPayload = Partial<
     | "avatar"
     | "category"
     | "status"
+    | "isPublic"
+    | "isStarter"
     | "location"
     | "occupation"
     | "awayMessage"
@@ -180,6 +186,8 @@ const INITIAL_CONTACTS: AolContact[] = [
     category: "Contatos",
     status: "online",
     isNpc: true,
+    isPublic: true,
+    isStarter: true,
     avatar: "/xp/icons/676(32x32).png",
     location: "Distrito Central - 4a Delegacia de Oghea",
     occupation: "Investigador Policial",
@@ -215,6 +223,8 @@ const INITIAL_CONTACTS: AolContact[] = [
     category: "Contatos",
     status: "offline",
     isNpc: true,
+    isPublic: true,
+    isStarter: true,
     avatar: "/xp/icons/307(32x32).png",
     location: "Rua das Relojoarias, 114 - Centro Antigo",
     occupation: "Antiquaria e Avaliadora",
@@ -248,6 +258,8 @@ const INITIAL_CONTACTS: AolContact[] = [
     category: "Jogadores",
     status: "online",
     isNpc: false,
+    isPublic: false,
+    isStarter: false,
     avatar: "/xp/avatars/chess.png",
     location: "Oghea",
     occupation: "Morador de Oghea",
@@ -346,12 +358,37 @@ function isBackendMode(): boolean {
   return useSessionStore.getState().backendAvailable;
 }
 
+/** Keep the Windows XP session (login card / taskbar) in sync after an AIM profile save. */
+function syncSessionProfile(saved: AolContact) {
+  const state = useSessionStore.getState();
+  const current = state.currentUser;
+  if (current && (saved.id === current.id || saved.ownerUserId === current.id)) {
+    const accountId = saved.ownerUserId || current.id;
+    useSessionStore.setState({
+      currentUser: { ...current, avatar: saved.avatar },
+      accounts: state.accounts.map((acc) =>
+        acc.id === accountId ? { ...acc, avatar: saved.avatar } : acc
+      ),
+    });
+  }
+  const after = useSessionStore.getState();
+  if (after.actingAs?.id === saved.id) {
+    useSessionStore.setState({
+      actingAs: {
+        ...after.actingAs,
+        name: saved.name,
+        avatar: saved.avatar,
+      },
+    });
+  }
+}
+
 let activeWs: WebSocket | null = null;
 let reconnectTimer: number | null = null;
 
 export const useAolStore = create<AolStoreState>((set, get) => ({
   contacts: loadSavedContacts(),
-  selectedBuddyId: "npc-1",
+  selectedBuddyId: "",
   messages: loadSavedMessages(),
   typingByContactId: {},
   unreadByContactId: {},
@@ -511,7 +548,7 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
             ...state.signedInContactByXpUser,
             [payload.ownerUserId]: res.contact!.id,
           },
-          selectedBuddyId: res.contact!.buddyIds[0] || "npc-1",
+          selectedBuddyId: res.contact!.buddyIds[0] || "",
         }));
         await get().syncFromBackend();
       }
@@ -545,6 +582,8 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       category: "Jogadores",
       status: "online",
       isNpc: false,
+      isPublic: false,
+      isStarter: false,
       avatar: payload.avatar || "/xp/avatars/chess.png",
       location: payload.location.trim() || "Oghea",
       occupation: payload.occupation.trim() || "Novo Usuario AIM",
@@ -556,7 +595,9 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       buddyIds:
         payload.initialBuddyIds.length > 0
           ? payload.initialBuddyIds
-          : ["npc-1"],
+          : get()
+              .contacts.filter((c) => c.isNpc && c.isStarter)
+              .map((c) => c.id),
       profileStyle: payload.profileStyle,
       aiEnabled: false,
       aiReplies: [],
@@ -578,7 +619,7 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
         ...state.signedInContactByXpUser,
         [payload.ownerUserId]: newContact.id,
       },
-      selectedBuddyId: newContact.buddyIds[0] || "npc-1",
+      selectedBuddyId: newContact.buddyIds[0] || "",
     }));
 
     saveAndBroadcastState(get().messages, nextContacts);
@@ -644,6 +685,8 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       category: payload.category || "Contatos",
       status: payload.status || "online",
       isNpc: true,
+      isPublic: payload.isPublic ?? false,
+      isStarter: payload.isStarter ?? false,
       avatar: payload.avatar || "/xp/icons/676(32x32).png",
       location: payload.location.trim() || "Oghea",
       occupation: payload.occupation.trim() || "Morador de Oghea",
@@ -952,6 +995,8 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       c.id === contactId ? { ...c, ...updates } : c
     );
     set({ contacts: nextContacts });
+    const optimistic = nextContacts.find((c) => c.id === contactId);
+    if (optimistic) syncSessionProfile(optimistic);
 
     if (isBackendMode()) {
       try {
@@ -962,6 +1007,7 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
         set((state) => ({
           contacts: state.contacts.map((c) => (c.id === contactId ? saved : c)),
         }));
+        syncSessionProfile(saved);
       } catch (err) {
         set({ contacts: prevContacts });
         throw err;

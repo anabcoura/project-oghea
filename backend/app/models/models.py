@@ -36,6 +36,8 @@ class AimContact(Base):
     category: Mapped[str] = mapped_column(String(50), default="Jogadores")
     status: Mapped[str] = mapped_column(String(20), default="online")
     is_npc: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_starter: Mapped[bool] = mapped_column(Boolean, default=False)
     avatar: Mapped[str] = mapped_column(Text, default="/xp/avatars/chess.png")
     location: Mapped[str] = mapped_column(String(160), default="Oghea")
     occupation: Mapped[str] = mapped_column(String(160), default="Morador de Oghea")

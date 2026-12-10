@@ -50,6 +50,8 @@ def seed_initial_data(db: Session) -> None:
             category="Contatos",
             status="online",
             is_npc=True,
+            is_public=True,
+            is_starter=True,
             avatar="/xp/icons/676(32x32).png",
             location="Distrito Central - 4a Delegacia de Oghea",
             occupation="Investigador Policial",
@@ -94,6 +96,8 @@ def seed_initial_data(db: Session) -> None:
             category="Contatos",
             status="offline",
             is_npc=True,
+            is_public=True,
+            is_starter=True,
             avatar="/xp/icons/307(32x32).png",
             location="Rua das Relojoarias, 114 - Centro Antigo",
             occupation="Antiquaria e Avaliadora",
@@ -128,8 +132,13 @@ def seed_initial_data(db: Session) -> None:
     ]
 
     for npc in npc_definitions:
-        if not db.query(AimContact).filter(AimContact.id == npc.id).first():
+        existing = db.query(AimContact).filter(AimContact.id == npc.id).first()
+        if not existing:
             db.add(npc)
+        elif existing.is_npc and not existing.is_public and not existing.is_starter:
+            # Bootstrap visibility flags for rows created before these columns existed.
+            existing.is_public = npc.is_public
+            existing.is_starter = npc.is_starter
 
     if settings.ALLOW_DEV_LOGIN and not settings.is_production:
         if not db.query(XpAccount).filter(XpAccount.id == "1").first():

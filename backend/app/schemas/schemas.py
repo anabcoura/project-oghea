@@ -112,6 +112,8 @@ class AolContactSchema(BaseModel):
     category: str
     status: AolStatus
     isNpc: bool
+    isPublic: bool = False
+    isStarter: bool = False
     avatar: str
     location: str
     occupation: str
@@ -237,6 +239,8 @@ class NpcCreateRequest(BaseModel):
     avatar: str = Field(default="/xp/icons/676(32x32).png", max_length=MAX_AVATAR_DATA_URL_LEN)
     category: str = Field(default="Contatos", max_length=50)
     status: AolStatus = "online"
+    isPublic: bool = False
+    isStarter: bool = False
     location: str = Field(default="Oghea", max_length=120)
     occupation: str = Field(default="Morador de Oghea", max_length=120)
     awayMessage: str = Field(default="", max_length=250)
@@ -265,6 +269,8 @@ class NpcUpdateRequest(BaseModel):
     avatar: str | None = Field(default=None, max_length=MAX_AVATAR_DATA_URL_LEN)
     category: str | None = Field(default=None, max_length=50)
     status: AolStatus | None = None
+    isPublic: bool | None = None
+    isStarter: bool | None = None
     location: str | None = Field(default=None, max_length=120)
     occupation: str | None = Field(default=None, max_length=120)
     awayMessage: str | None = Field(default=None, max_length=250)

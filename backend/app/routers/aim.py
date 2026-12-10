@@ -72,6 +72,8 @@ def contact_to_schema(
         category=c.category,
         status=c.status,  # type: ignore[arg-type]
         isNpc=c.is_npc,
+        isPublic=bool(c.is_public),
+        isStarter=bool(c.is_starter),
         avatar=c.avatar,
         location=c.location,
         occupation=c.occupation,
@@ -143,6 +145,33 @@ def get_owned_contact_ids(db: Session, session: DiscordSessionSchema) -> set[str
     }
 
 
+def get_public_npc_ids(db: Session) -> set[str]:
+    """NPCs visible to every player, even when not explicitly added to a buddy list."""
+    return {
+        row[0]
+        for row in db.query(AimContact.id)
+        .filter(
+            AimContact.is_npc.is_(True),
+            AimContact.is_public.is_(True),
+        )
+        .all()
+    }
+
+
+def get_starter_npc_ids(db: Session) -> list[str]:
+    """NPCs automatically added to new players' initial buddy list."""
+    return [
+        row[0]
+        for row in db.query(AimContact.id)
+        .filter(
+            AimContact.is_npc.is_(True),
+            AimContact.is_starter.is_(True),
+        )
+        .order_by(AimContact.id.asc())
+        .all()
+    ]
+
+
 def assert_can_act_as(
     db: Session,
     session: DiscordSessionSchema,
@@ -211,7 +240,7 @@ def build_state_for_session(db: Session, session: DiscordSessionSchema) -> AimSt
     )
     messages = [m for m in raw_messages if is_message_visible_to(m, owned_ids)]
 
-    visible_ids: set[str] = set(owned_ids) | {"npc-1"}
+    visible_ids: set[str] = set(owned_ids) | get_public_npc_ids(db)
     viewer_blocked_ids: set[str] = set()
     if owned_ids:
         owned_contacts = (
@@ -260,6 +289,7 @@ async def broadcast_state_to_all(db: Session) -> None:
 
     npc_contacts = [c for c in all_contacts if c.is_npc]
     npc_ids = {c.id for c in npc_contacts}
+    public_npc_ids = {c.id for c in npc_contacts if c.is_public}
     master_blocked_ids = {
         bid for npc in npc_contacts for bid in (npc.blocked_ids or [])
     }
@@ -296,7 +326,7 @@ async def broadcast_state_to_all(db: Session) -> None:
                 if (m.from_id in owned_ids or m.to_id in owned_ids)
                 and is_message_visible_to(m, owned_ids)
             ]
-            visible_ids: set[str] = set(owned_ids) | {"npc-1"}
+            visible_ids: set[str] = set(owned_ids) | public_npc_ids
             viewer_blocked: set[str] = set()
             for oc in owned_contacts:
                 visible_ids.update(oc.buddy_ids or [])
@@ -592,7 +622,9 @@ async def aim_register(
         )
 
     initial_buddies = (
-        payload.initialBuddyIds if len(payload.initialBuddyIds) > 0 else ["npc-1"]
+        list(dict.fromkeys(payload.initialBuddyIds))
+        if len(payload.initialBuddyIds) > 0
+        else get_starter_npc_ids(db)
     )
     new_contact = AimContact(
         id=payload.ownerUserId,
@@ -972,6 +1004,8 @@ async def aim_create_npc(
         category=payload.category.strip() or "Contatos",
         status=payload.status,
         is_npc=True,
+        is_public=payload.isPublic,
+        is_starter=payload.isStarter,
         avatar=payload.avatar or "/xp/icons/676(32x32).png",
         location=payload.location.strip() or "Oghea",
         occupation=payload.occupation.strip() or "Morador de Oghea",
@@ -1059,20 +1093,14 @@ async def aim_update_npc(
         npc.category = payload.category.strip()
     if payload.status is not None:
         npc.status = payload.status
+    if payload.isPublic is not None:
+        npc.is_public = payload.isPublic
+    if payload.isStarter is not None:
+        npc.is_starter = payload.isStarter
     if payload.location is not None:
         npc.location = payload.location.strip()
     if payload.occupation is not None:
         npc.occupation = payload.occupation.strip()
-    if payload.avatar is not None:
-        contact.avatar = payload.avatar
-        if not contact.is_npc and contact.owner_user_id:
-            xp_acc = (
-                db.query(XpAccount)
-                .filter(XpAccount.id == contact.owner_user_id)
-                .first()
-            )
-            if xp_acc:
-                xp_acc.avatar = payload.avatar
     if payload.awayMessage is not None:
         npc.away_message = payload.awayMessage.strip()
     if payload.bio is not None:
@@ -1122,7 +1150,7 @@ async def aim_toggle_block(
 
     owned_contacts = db.query(AimContact).filter(AimContact.id.in_(owned_ids)).all()
     if session.role != "master":
-        visible_ids = set(owned_ids) | {"npc-1"}
+        visible_ids = set(owned_ids) | get_public_npc_ids(db)
         for oc in owned_contacts:
             visible_ids.update(oc.buddy_ids or [])
         if contact_id not in visible_ids:

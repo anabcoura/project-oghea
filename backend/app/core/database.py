@@ -69,6 +69,18 @@ def harden_database_security() -> None:
         )
         conn.execute(
             text(
+                "ALTER TABLE IF EXISTS aim_contacts "
+                "ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+        )
+        conn.execute(
+            text(
+                "ALTER TABLE IF EXISTS aim_contacts "
+                "ADD COLUMN IF NOT EXISTS is_starter BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+        )
+        conn.execute(
+            text(
                 "ALTER TABLE IF EXISTS aim_messages "
                 "ADD COLUMN IF NOT EXISTS deleted_for JSON DEFAULT '[]'::json"
             )

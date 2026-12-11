@@ -11,6 +11,8 @@ export function CrtOverlay() {
 
   return (
     <div className="ogos-crt-overlay" aria-hidden="true">
+      <div className="ogos-crt-tint" />
+      <div className="ogos-crt-phosphor" />
       <div className="ogos-crt-scanlines-layer" />
       <div className="ogos-crt-sweep" />
       <div className="ogos-crt-vignette" />

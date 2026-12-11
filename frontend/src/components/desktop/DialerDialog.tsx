@@ -9,7 +9,7 @@ import {
 } from "../../utils/modemSound";
 import "./DialerDialog.css";
 
-const DIAL_DURATION_MS = 4800;
+const DIAL_DURATION_MS = 9500;
 
 export function DialerDialog() {
   const currentUser = useSessionStore((state) => state.currentUser);

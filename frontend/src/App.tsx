@@ -124,11 +124,28 @@ function App() {
   const connectWebSocket = useAolStore((state) => state.connectWebSocket);
 
   const [masterTab, setMasterTab] = useState<"fichas" | "social" | "banco" | "ia">("ia");
-  const [bootDone, setBootDone] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-  );
+  // Boot completo uma vez por aba (volta do login do Discord nao repete).
+  // Para forcar de novo: abrir aba nova ou acessar com ?boot
+  const [bootDone, setBootDone] = useState(() => {
+    if (typeof window === "undefined") return true;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return true;
+    }
+    if (new URLSearchParams(window.location.search).has("boot")) return false;
+    try {
+      return sessionStorage.getItem("oghea_booted_v1") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const handleBootComplete = useCallback(() => {
+    try {
+      sessionStorage.setItem("oghea_booted_v1", "1");
+    } catch {
+      // storage bloqueado: apenas segue
+    }
+    setBootDone(true);
+  }, []);
 
   const connectionStatus = useConnectionStore((state) => state.status);
   const dialerOpen = useConnectionStore((state) => state.dialerOpen);
@@ -335,7 +352,7 @@ function App() {
   if (!bootDone) {
     return (
       <>
-        <BootScreen onComplete={() => setBootDone(true)} />
+        <BootScreen onComplete={handleBootComplete} />
         <CrtOverlay />
       </>
     );

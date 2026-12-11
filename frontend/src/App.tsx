@@ -379,7 +379,11 @@ function App() {
   if (!bootDone) {
     return (
       <>
-        <PcSoundscape active={pcPoweredOn} />
+        <PcSoundscape
+          active={pcPoweredOn}
+          foleyEnabled={false}
+          hddAmbientEnabled={false}
+        />
         <BootScreen
           onPowerOn={handlePowerOn}
           onComplete={handleBootComplete}
@@ -391,7 +395,11 @@ function App() {
   if (!user || isLoggingOff) {
     return (
       <>
-        <PcSoundscape active={pcPoweredOn} />
+        <PcSoundscape
+          active={pcPoweredOn}
+          foleyEnabled={!bootWelcomeActive && !isLoggingOff}
+          hddAmbientEnabled
+        />
         <LoginScreen
           bootWelcome={bootWelcomeActive}
           loggingOff={isLoggingOff}
@@ -563,7 +571,7 @@ function App() {
 
   return (
     <>
-      <PcSoundscape active={pcPoweredOn} />
+      <PcSoundscape active={pcPoweredOn} foleyEnabled hddAmbientEnabled />
       <div
         className="xp-desktop"
         style={

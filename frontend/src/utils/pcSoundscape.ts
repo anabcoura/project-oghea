@@ -455,7 +455,8 @@ export function playXpShutdownSound(): void {
 }
 
 /**
- * Foley sutil de mouse e teclado (estilo Emily is Away) quando o usuario interage.
+ * Foley sutil de mouse e teclado de membrana anos 2000 (estilo Emily is Away)
+ * quando o usuario interage com o sistema operacional.
  */
 export function playSubtleMouseClick(isUp = false): void {
   const prefs = useSoundStore.getState();
@@ -468,11 +469,11 @@ export function playSubtleMouseClick(isUp = false): void {
   src.buffer = createWhiteNoise(ctx, 0.012);
   const bp = ctx.createBiquadFilter();
   bp.type = "bandpass";
-  bp.frequency.value = isUp ? 3400 : 2500;
+  bp.frequency.value = isUp ? 3200 : 2350;
   bp.Q.value = 2.0;
 
   const g = ctx.createGain();
-  const peak = prefs.volume * (isUp ? 0.045 : 0.08);
+  const peak = prefs.volume * (isUp ? 0.038 : 0.068);
   g.gain.setValueAtTime(0.0001, now);
   g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), now + 0.0015);
   g.gain.exponentialRampToValueAtTime(0.0001, now + 0.011);
@@ -481,6 +482,12 @@ export function playSubtleMouseClick(isUp = false): void {
   src.start(now);
 }
 
+/**
+ * Teclado de membrana (rubber-dome ABS anos 2000):
+ * - Impacto abafado na cupula de borracha ("thock/mush" grave-medio, sem clique agudo metalico)
+ * - Ressonancia oca da carcaça plastica ABS com corte lowpass ~1050Hz
+ * - Barra de espaco / Enter com batida plastica oca e leve vibracao do estabilizador
+ */
 export function playSubtleKeyPress(key: string): void {
   const prefs = useSoundStore.getState();
   if (prefs.muted || prefs.volume <= 0) return;
@@ -488,24 +495,249 @@ export function playSubtleKeyPress(key: string): void {
   if (!ctx) return;
 
   const now = ctx.currentTime;
-  const isBigKey = key === " " || key === "Enter" || key === "Backspace";
+  const isSpace = key === " ";
+  const isBigKey = isSpace || key === "Enter" || key === "Backspace" || key === "Shift";
+  const seed = (key.charCodeAt(0) || 65) + Math.floor(Math.random() * 5);
+  const pitchJitter = ((seed % 11) - 5) * 0.022;
+  const velJitter = 0.86 + Math.random() * 0.26;
+
+  const out = ctx.createGain();
+  out.gain.value = prefs.volume * velJitter * (isSpace ? 0.145 : isBigKey ? 0.125 : 0.105);
+  out.connect(ctx.destination);
+
+  // 1. Cupula de borracha amortecendo no fundo (rubber dome mushy bottom-out)
+  const dome = ctx.createOscillator();
+  dome.type = "triangle";
+  const startFreq = (isSpace ? 175 : isBigKey ? 190 : 225) * (1 + pitchJitter);
+  const endFreq = (isSpace ? 68 : isBigKey ? 76 : 92) * (1 + pitchJitter);
+  dome.frequency.setValueAtTime(startFreq, now);
+  dome.frequency.exponentialRampToValueAtTime(endFreq, now + 0.028);
+
+  const domeLp = ctx.createBiquadFilter();
+  domeLp.type = "lowpass";
+  domeLp.frequency.value = 460;
+
+  const domeGain = ctx.createGain();
+  domeGain.gain.setValueAtTime(0.0001, now);
+  // Ataque macio (~4ms) tipico de membrana de borracha, nao estalo seco de switch mecanico
+  domeGain.gain.exponentialRampToValueAtTime(0.95, now + 0.0042);
+  domeGain.gain.exponentialRampToValueAtTime(0.0001, now + (isBigKey ? 0.036 : 0.028));
+  dome.connect(domeLp).connect(domeGain).connect(out);
+  dome.start(now);
+  dome.stop(now + 0.042);
+
+  // 2. Corpo oco da tecla de plastico ABS batendo na bandeja da membrana
+  const plasticNoise = ctx.createBufferSource();
+  plasticNoise.buffer = createBrownNoise(ctx, isBigKey ? 0.042 : 0.03);
+
+  const bodyBp = ctx.createBiquadFilter();
+  bodyBp.type = "bandpass";
+  bodyBp.frequency.value = (isSpace ? 430 : isBigKey ? 500 : 610) * (1 + pitchJitter);
+  bodyBp.Q.value = isSpace ? 1.4 : 1.05;
+
+  // Lowpass íngreme tira o brilho agudo para nunca soar como switch mecanico clicky
+  const muffledLp = ctx.createBiquadFilter();
+  muffledLp.type = "lowpass";
+  muffledLp.frequency.value = isSpace ? 920 : 1080;
+
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.0001, now);
+  noiseGain.gain.exponentialRampToValueAtTime(0.85, now + 0.0035);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + (isBigKey ? 0.034 : 0.024));
+
+  plasticNoise.connect(bodyBp).connect(muffledLp).connect(noiseGain).connect(out);
+  plasticNoise.start(now);
+
+  // 3. Leve ressonancia do arame estabilizador da barra de espaco / teclas grandes
+  if (isSpace || isBigKey) {
+    const rattle = ctx.createOscillator();
+    rattle.type = "sine";
+    rattle.frequency.setValueAtTime(isSpace ? 340 : 395, now + 0.008);
+    rattle.frequency.exponentialRampToValueAtTime(isSpace ? 210 : 250, now + 0.032);
+    const rattleGain = ctx.createGain();
+    rattleGain.gain.setValueAtTime(0.0001, now + 0.008);
+    rattleGain.gain.exponentialRampToValueAtTime(isSpace ? 0.34 : 0.2, now + 0.012);
+    rattleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    rattle.connect(rattleGain).connect(out);
+    rattle.start(now + 0.008);
+    rattle.stop(now + 0.04);
+  }
+}
+
+/**
+ * Retorno suave da tecla plastica subindo de volta na membrana (keyup).
+ */
+export function playSubtleKeyRelease(key: string): void {
+  const prefs = useSoundStore.getState();
+  if (prefs.muted || prefs.volume <= 0) return;
+  const ctx = getSharedContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const isSpace = key === " ";
   const src = ctx.createBufferSource();
-  src.buffer = createWhiteNoise(ctx, isBigKey ? 0.026 : 0.018);
+  src.buffer = createBrownNoise(ctx, 0.02);
 
   const bp = ctx.createBiquadFilter();
   bp.type = "bandpass";
-  const jitter = ((key.charCodeAt(0) || 65) % 9) * 55;
-  bp.frequency.value = (isBigKey ? 1050 : 1650) + jitter;
-  bp.Q.value = 1.4;
+  bp.frequency.value = isSpace ? 460 : 590 + ((key.charCodeAt(0) || 65) % 7) * 24;
+  bp.Q.value = 1.2;
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 980;
 
   const g = ctx.createGain();
-  const peak = prefs.volume * (isBigKey ? 0.095 : 0.068);
+  const peak = prefs.volume * (isSpace ? 0.052 : 0.034);
   g.gain.setValueAtTime(0.0001, now);
-  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), now + 0.002);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + (isBigKey ? 0.024 : 0.016));
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), now + 0.0028);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
 
-  src.connect(bp).connect(g).connect(ctx.destination);
+  src.connect(bp).connect(lp).connect(g).connect(ctx.destination);
   src.start(now);
+}
+
+/**
+ * Sintetiza um movimento individual do braco/agulha magnetica (voice-coil actuator)
+ * de um HD IDE 7200 RPM antigo dentro da baia metalica do gabinete.
+ */
+function scheduleSingleHddHeadStep(
+  ctx: AudioContext,
+  dest: AudioNode,
+  when: number,
+  intensity = 1
+): void {
+  // 1. Batida mecanica grave-media do atuador parando na trilha (actuator stop thud)
+  const coil = ctx.createOscillator();
+  coil.type = "triangle";
+  const baseFreq = 165 + Math.random() * 75;
+  coil.frequency.setValueAtTime(baseFreq, when);
+  coil.frequency.exponentialRampToValueAtTime(82 + Math.random() * 25, when + 0.016);
+  const coilGain = ctx.createGain();
+  coilGain.gain.setValueAtTime(0.0001, when);
+  coilGain.gain.exponentialRampToValueAtTime(0.42 * intensity, when + 0.0016);
+  coilGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.018);
+  coil.connect(coilGain).connect(dest);
+  coil.start(when);
+  coil.stop(when + 0.021);
+
+  // 2. Ressonancia metalica oca da carcaça de aluminio do HD ("cluck/grrk" ~620-960Hz)
+  const bodySrc = ctx.createBufferSource();
+  bodySrc.buffer = createBrownNoise(ctx, 0.018);
+  const bodyBp = ctx.createBiquadFilter();
+  bodyBp.type = "bandpass";
+  bodyBp.frequency.value = 620 + Math.random() * 340;
+  bodyBp.Q.value = 3.1;
+  const bodyGain = ctx.createGain();
+  bodyGain.gain.setValueAtTime(0.0001, when);
+  bodyGain.gain.exponentialRampToValueAtTime(0.68 * intensity, when + 0.0015);
+  bodyGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.015);
+  bodySrc.connect(bodyBp).connect(bodyGain).connect(dest);
+  bodySrc.start(when);
+
+  // 3. Clique crispo da cabeca de leitura/agulha cruzando os cilindros (1.3kHz-2.5kHz)
+  const tickSrc = ctx.createBufferSource();
+  tickSrc.buffer = createWhiteNoise(ctx, 0.011);
+  const tickBp = ctx.createBiquadFilter();
+  tickBp.type = "bandpass";
+  tickBp.frequency.value = 1350 + Math.random() * 1150;
+  tickBp.Q.value = 2.4;
+  const tickLp = ctx.createBiquadFilter();
+  tickLp.type = "lowpass";
+  tickLp.frequency.value = 2900;
+  const tickGain = ctx.createGain();
+  tickGain.gain.setValueAtTime(0.0001, when);
+  tickGain.gain.exponentialRampToValueAtTime(0.36 * intensity, when + 0.001);
+  tickGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.009);
+  tickSrc.connect(tickBp).connect(tickLp).connect(tickGain).connect(dest);
+  tickSrc.start(when);
+}
+
+/**
+ * Toca uma rajada realista da agulha do HD mecanico buscando trilhas ("trrrk-tik-tik").
+ */
+export function playMechanicalHddBurst(
+  pattern: "short" | "chatter" | "sweep" = "chatter"
+): void {
+  const prefs = useSoundStore.getState();
+  if (prefs.muted || prefs.volume <= 0) return;
+  const ctx = getSharedContext();
+  if (!ctx) return;
+
+  const master = ctx.createGain();
+  master.gain.value = prefs.volume * 0.24;
+  master.connect(ctx.destination);
+
+  let cursor = ctx.currentTime + 0.01;
+
+  if (pattern === "short") {
+    const steps = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < steps; i += 1) {
+      scheduleSingleHddHeadStep(ctx, master, cursor, 0.7 + Math.random() * 0.35);
+      cursor += 0.028 + Math.random() * 0.055;
+    }
+    return;
+  }
+
+  if (pattern === "sweep") {
+    // Varredura rapida continua ("grrrrrk... tik-tik")
+    const sweepSteps = 8 + Math.floor(Math.random() * 7);
+    for (let i = 0; i < sweepSteps; i += 1) {
+      scheduleSingleHddHeadStep(ctx, master, cursor, 0.65 + Math.random() * 0.35);
+      cursor += 0.015 + Math.random() * 0.018;
+    }
+    cursor += 0.07 + Math.random() * 0.09;
+    for (let i = 0; i < 2; i += 1) {
+      scheduleSingleHddHeadStep(ctx, master, cursor, 0.85);
+      cursor += 0.036 + Math.random() * 0.04;
+    }
+    return;
+  }
+
+  // Padrao "chatter": duas pequenas rajadas irregulares de leitura/paginacao
+  const firstCluster = 4 + Math.floor(Math.random() * 5);
+  for (let i = 0; i < firstCluster; i += 1) {
+    scheduleSingleHddHeadStep(ctx, master, cursor, 0.72 + Math.random() * 0.35);
+    cursor += 0.018 + Math.random() * 0.034;
+  }
+  cursor += 0.08 + Math.random() * 0.14;
+  const secondCluster = 2 + Math.floor(Math.random() * 5);
+  for (let i = 0; i < secondCluster; i += 1) {
+    scheduleSingleHddHeadStep(ctx, master, cursor, 0.65 + Math.random() * 0.38);
+    cursor += 0.022 + Math.random() * 0.045;
+  }
+}
+
+/**
+ * Agenda atividade ocasional e organica do HD mecanico enquanto o usuario usa o OgOS XP.
+ */
+export function startMechanicalHddActivity(): () => void {
+  let stopped = false;
+  let timer: number | null = null;
+
+  const scheduleNext = (initial = false) => {
+    if (stopped) return;
+    const waitMs = initial
+      ? 2800 + Math.random() * 4200
+      : 5500 + Math.random() * 10500;
+    timer = window.setTimeout(() => {
+      if (stopped) return;
+      const roll = Math.random();
+      const pattern =
+        roll < 0.34 ? "short" : roll < 0.74 ? "chatter" : "sweep";
+      playMechanicalHddBurst(pattern);
+      scheduleNext(false);
+    }, waitMs);
+  };
+
+  scheduleNext(true);
+
+  return () => {
+    stopped = true;
+    if (timer !== null) {
+      window.clearTimeout(timer);
+    }
+  };
 }
 
 /**
@@ -538,36 +770,6 @@ export function startPcAmbience(): PcAmbienceHandle {
 
   let stopped = false;
   const stoppableNodes: AudioScheduledSourceNode[] = [];
-  let hddTimer: number | null = null;
-
-  const scheduleAmbientHdd = () => {
-    if (stopped) return;
-    const delayMs = 3500 + Math.random() * 6500;
-    hddTimer = window.setTimeout(() => {
-      if (stopped) return;
-      const curPrefs = useSoundStore.getState();
-      if (!curPrefs.muted && curPrefs.volume > 0) {
-        const ticks = 1 + Math.floor(Math.random() * 4);
-        for (let i = 0; i < ticks; i += 1) {
-          const offset = i * (0.045 + Math.random() * 0.07);
-          const t = ctx.currentTime + offset;
-          const s = ctx.createBufferSource();
-          s.buffer = createWhiteNoise(ctx, 0.012);
-          const bp = ctx.createBiquadFilter();
-          bp.type = "bandpass";
-          bp.frequency.value = 1800 + Math.random() * 1400;
-          bp.Q.value = 1.1;
-          const g = ctx.createGain();
-          g.gain.setValueAtTime(0.0001, t);
-          g.gain.exponentialRampToValueAtTime(0.11, t + 0.002);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.011);
-          s.connect(bp).connect(g).connect(master);
-          s.start(t);
-        }
-      }
-      scheduleAmbientHdd();
-    }, delayMs);
-  };
 
   const startProceduralRoom = () => {
     if (stopped) return;
@@ -609,8 +811,6 @@ export function startPcAmbience(): PcAmbienceHandle {
     hum.connect(humGain).connect(master);
     hum.start(now);
     stoppableNodes.push(hum);
-
-    scheduleAmbientHdd();
   };
 
   void loadFirstAvailable("ambient", AMBIENT_CANDIDATES, ctx).then((buf) => {
@@ -639,7 +839,6 @@ export function startPcAmbience(): PcAmbienceHandle {
     stop: () => {
       if (stopped) return;
       stopped = true;
-      if (hddTimer !== null) window.clearTimeout(hddTimer);
       master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12);
       window.setTimeout(() => {
         for (const node of stoppableNodes) {

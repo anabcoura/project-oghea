@@ -65,6 +65,8 @@ let parsedKeyboardBank: ParsedKeyboardBank | null = null;
 let keyboardSliceCursor = 0;
 let cachedMouseClickBuf: AudioBuffer | null = null;
 let lastMouseClickAt = 0;
+let realAmbientPlaying = false;
+let prewarmedAmbientEl: HTMLAudioElement | null = null;
 
 let sharedCtx: AudioContext | null = null;
 const rawBytesCache = new Map<string, ArrayBuffer | null>();
@@ -280,11 +282,16 @@ async function ensureKeyboardBank(ctx: AudioContext): Promise<ParsedKeyboardBank
 }
 
 export async function prefetchPcSoundBytes(): Promise<void> {
+  if (typeof window !== "undefined" && !prewarmedAmbientEl) {
+    const el = new Audio(AMBIENT_CANDIDATES[0]);
+    el.preload = "auto";
+    el.loop = true;
+    prewarmedAmbientEl = el;
+  }
   await Promise.all([
     fetchFirstRawBytes("power", POWER_CANDIDATES),
     fetchFirstRawBytes("startup", STARTUP_CANDIDATES),
     fetchFirstRawBytes("shutdown", SHUTDOWN_CANDIDATES),
-    fetchFirstRawBytes("ambient", AMBIENT_CANDIDATES),
     fetchFirstRawBytes("keyboard", KEYBOARD_CANDIDATES),
     fetchFirstRawBytes("hdd", HDD_CANDIDATES),
   ]);
@@ -297,7 +304,6 @@ export async function preloadPcSounds(): Promise<void> {
     loadFirstAvailable("power", POWER_CANDIDATES, ctx),
     loadFirstAvailable("startup", STARTUP_CANDIDATES, ctx),
     loadFirstAvailable("shutdown", SHUTDOWN_CANDIDATES, ctx),
-    loadFirstAvailable("ambient", AMBIENT_CANDIDATES, ctx),
     ensureKeyboardBank(ctx),
     loadFirstAvailable("hdd", HDD_CANDIDATES, ctx),
   ]);
@@ -908,6 +914,10 @@ export function playMechanicalHddBurst(): void {
     return;
   }
 
+  // Se o audio ambiente real do Emily is Away (pc_ambient.mp3) ja esta tocando,
+  // nao sobrepoe sintese artificial por cima da gravacao original.
+  if (realAmbientPlaying) return;
+
   const master = ctx.createGain();
   master.gain.value = prefs.volume * 0.032;
   master.connect(ctx.destination);
@@ -965,31 +975,46 @@ export interface PcAmbienceHandle {
 }
 
 export function startPcAmbience(): PcAmbienceHandle {
-  const ctx = getSharedContext();
-  if (!ctx) {
-    return { setVolume: () => undefined, stop: () => undefined };
-  }
-
   const prefs = useSoundStore.getState();
-  const master = ctx.createGain();
-  const targetGain = (muted: boolean, vol: number) =>
-    muted || vol <= 0 ? 0.0001 : vol * 0.17;
-  master.gain.setValueAtTime(0.0001, ctx.currentTime);
-  master.gain.setTargetAtTime(
-    targetGain(prefs.muted, prefs.volume),
-    ctx.currentTime,
-    0.35
-  );
-  master.connect(ctx.destination);
-
   let stopped = false;
-  const stoppableNodes: AudioScheduledSourceNode[] = [];
+  let currentMuted = prefs.muted;
+  let currentVolume = prefs.volume;
 
-  const startProceduralRoom = () => {
-    if (stopped) return;
+  const targetHtmlVolume = (muted: boolean, vol: number) =>
+    muted || vol <= 0 ? 0 : Math.min(1, Math.max(0, vol * 0.55));
+
+  // Usa HTMLAudioElement com streaming progressivo para tocar os ~9m39s reais
+  // do Emily is Away (pc_ambient.mp3 ja cortado sem logon/logoff) instantaneamente
+  // e sem alocar ~220MB de RAM no decodeAudioData.
+  const audioEl = prewarmedAmbientEl ?? new Audio(AMBIENT_CANDIDATES[0]);
+  prewarmedAmbientEl = null;
+  audioEl.loop = true;
+  audioEl.preload = "auto";
+  audioEl.volume = 0;
+
+  let fadeTimer: number | null = null;
+  let fallbackHandle: PcAmbienceHandle | null = null;
+
+  const startProceduralFallback = () => {
+    realAmbientPlaying = false;
+    if (stopped || fallbackHandle) return;
+    const ctx = getSharedContext();
+    if (!ctx) return;
+
+    const master = ctx.createGain();
+    const targetGain = (muted: boolean, vol: number) =>
+      muted || vol <= 0 ? 0.0001 : vol * 0.17;
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.setTargetAtTime(
+      targetGain(currentMuted, currentVolume),
+      ctx.currentTime,
+      0.35
+    );
+    master.connect(ctx.destination);
+
+    const stoppableNodes: AudioScheduledSourceNode[] = [];
     const now = ctx.currentTime;
 
-    // Cooler / fluxo de ar grave do gabinete
     const fan = ctx.createBufferSource();
     fan.buffer = createBrownNoise(ctx, 4);
     fan.loop = true;
@@ -1002,7 +1027,6 @@ export function startPcAmbience(): PcAmbienceHandle {
     fan.start(now);
     stoppableNodes.push(fan);
 
-    // Sopro medio suave da ventoinha
     const air = ctx.createBufferSource();
     air.buffer = createWhiteNoise(ctx, 3);
     air.loop = true;
@@ -1016,7 +1040,6 @@ export function startPcAmbience(): PcAmbienceHandle {
     air.start(now);
     stoppableNodes.push(air);
 
-    // Ressonancia sutil de 120Hz da fonte ATX / motor 7200 RPM
     const hum = ctx.createOscillator();
     hum.type = "sine";
     hum.frequency.value = 120;
@@ -1025,45 +1048,89 @@ export function startPcAmbience(): PcAmbienceHandle {
     hum.connect(humGain).connect(master);
     hum.start(now);
     stoppableNodes.push(hum);
+
+    fallbackHandle = {
+      setVolume: (m, v) => {
+        master.gain.setTargetAtTime(targetGain(m, v), ctx.currentTime, 0.06);
+      },
+      stop: () => {
+        master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12);
+        window.setTimeout(() => {
+          for (const node of stoppableNodes) {
+            try {
+              node.stop();
+            } catch {
+              // Ignora se ja parou
+            }
+          }
+          master.disconnect();
+        }, 250);
+      },
+    };
   };
 
-  void loadFirstAvailable("ambient", AMBIENT_CANDIDATES, ctx).then((buf) => {
-    if (stopped) return;
-    if (buf) {
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      src.connect(master);
-      src.start();
-      stoppableNodes.push(src);
-    } else {
-      startProceduralRoom();
-    }
-  });
+  audioEl.onerror = () => {
+    startProceduralFallback();
+  };
+
+  void audioEl
+    .play()
+    .then(() => {
+      if (stopped) {
+        audioEl.pause();
+        return;
+      }
+      realAmbientPlaying = true;
+      let step = 0;
+      const totalSteps = 12;
+      fadeTimer = window.setInterval(() => {
+        if (stopped) {
+          if (fadeTimer !== null) window.clearInterval(fadeTimer);
+          return;
+        }
+        step += 1;
+        const ratio = Math.min(1, step / totalSteps);
+        audioEl.volume = targetHtmlVolume(currentMuted, currentVolume) * ratio;
+        if (step >= totalSteps && fadeTimer !== null) {
+          window.clearInterval(fadeTimer);
+          fadeTimer = null;
+        }
+      }, 45);
+    })
+    .catch(() => {
+      startProceduralFallback();
+    });
 
   return {
     setVolume: (muted, volume) => {
       if (stopped) return;
-      master.gain.setTargetAtTime(
-        targetGain(muted, volume),
-        ctx.currentTime,
-        0.06
-      );
+      currentMuted = muted;
+      currentVolume = volume;
+      if (fallbackHandle) {
+        fallbackHandle.setVolume(muted, volume);
+      } else {
+        if (fadeTimer !== null) {
+          window.clearInterval(fadeTimer);
+          fadeTimer = null;
+        }
+        audioEl.volume = targetHtmlVolume(muted, volume);
+      }
     },
     stop: () => {
       if (stopped) return;
       stopped = true;
-      master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12);
-      window.setTimeout(() => {
-        for (const node of stoppableNodes) {
-          try {
-            node.stop();
-          } catch {
-            // Ignora se ja parou
-          }
-        }
-        master.disconnect();
-      }, 250);
+      realAmbientPlaying = false;
+      if (fadeTimer !== null) {
+        window.clearInterval(fadeTimer);
+        fadeTimer = null;
+      }
+      if (fallbackHandle) {
+        fallbackHandle.stop();
+        return;
+      }
+      audioEl.pause();
+      audioEl.removeAttribute("src");
+      audioEl.load();
     },
   };
 }

@@ -4,8 +4,56 @@ export type AimSoundKind = "message" | "send" | "signOn" | "signOff" | "warning"
 
 const MAX_GAIN = 0.32;
 
+/**
+ * Mapeamento dos cues do AIM para os arquivos originais em `frontend/public/sounds/aim/`
+ * (aceita os nomes originais do AIM — imrcv, imsend, dooropen, doorslam, ring — e os
+ * nomes canonicos message, send, sign_on, sign_off, warning em .wav/.mp3/.ogg).
+ *
+ * Enquanto nenhum arquivo for encontrado, uma sintese de emergencia toca no lugar.
+ */
+const SOUND_CANDIDATES: Record<AimSoundKind, readonly string[]> = {
+  message: [
+    "/sounds/aim/imrcv.wav",
+    "/sounds/aim/message.wav",
+    "/sounds/aim/message.mp3",
+    "/sounds/aim/message.ogg",
+    "/sounds/im.wav",
+  ],
+  send: [
+    "/sounds/aim/imsend.wav",
+    "/sounds/aim/send.wav",
+    "/sounds/aim/send.mp3",
+    "/sounds/aim/send.ogg",
+  ],
+  signOn: [
+    "/sounds/aim/dooropen.wav",
+    "/sounds/aim/sign_on.wav",
+    "/sounds/aim/sign_on.mp3",
+    "/sounds/aim/sign_on.ogg",
+    "/sounds/buddyin.wav",
+  ],
+  signOff: [
+    "/sounds/aim/doorslam.wav",
+    "/sounds/aim/sign_off.wav",
+    "/sounds/aim/sign_off.mp3",
+    "/sounds/aim/sign_off.ogg",
+    "/sounds/buddyout.wav",
+  ],
+  warning: [
+    "/sounds/aim/ring.wav",
+    "/sounds/aim/warning.wav",
+    "/sounds/aim/warning.mp3",
+    "/sounds/aim/warning.ogg",
+  ],
+};
+
+let missingPackReported = false;
+
 let sharedContext: AudioContext | null = null;
 let sharedMaster: GainNode | null = null;
+
+const bufferCache = new Map<AimSoundKind, AudioBuffer>();
+const loading = new Map<AimSoundKind, Promise<AudioBuffer | null>>();
 
 function getAudio() {
   const AudioContextClass = window.AudioContext;
@@ -15,6 +63,7 @@ function getAudio() {
     sharedMaster = sharedContext.createGain();
     sharedMaster.gain.value = 0;
     sharedMaster.connect(sharedContext.destination);
+    bufferCache.clear();
   }
   if (!sharedMaster) return null;
   const prefs = useSoundStore.getState();
@@ -25,6 +74,70 @@ function getAudio() {
   );
   void sharedContext.resume().catch(() => undefined);
   return { context: sharedContext, master: sharedMaster };
+}
+
+async function loadSound(
+  kind: AimSoundKind,
+  context: AudioContext
+): Promise<AudioBuffer | null> {
+  const cached = bufferCache.get(kind);
+  if (cached) return cached;
+
+  const inFlight = loading.get(kind);
+  if (inFlight) return inFlight;
+
+  const promise = (async () => {
+    try {
+      for (const url of SOUND_CANDIDATES[kind]) {
+        try {
+          const response = await fetch(url, { cache: "no-cache" });
+          if (!response.ok) continue;
+          const data = await response.arrayBuffer();
+          const buffer = await context.decodeAudioData(data);
+          bufferCache.set(kind, buffer);
+          return buffer;
+        } catch {
+          // Formato ausente ou invalido: tenta o proximo candidato.
+        }
+      }
+
+      if (import.meta.env.DEV && !missingPackReported) {
+        missingPackReported = true;
+        console.info(
+          "[AIM] Nem todos os sons originais estao em public/sounds/aim; eventos sem arquivo usam sintese de emergencia."
+        );
+      }
+      return null;
+    } finally {
+      loading.delete(kind);
+    }
+  })();
+
+  loading.set(kind, promise);
+  return promise;
+}
+
+/** Baixa e decodifica os arquivos originais em segundo plano (sem tocar nada). */
+export async function preloadAimSounds(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const audio = getAudio();
+  if (!audio) return;
+  await Promise.all(
+    (Object.keys(SOUND_CANDIDATES) as AimSoundKind[]).map((kind) =>
+      loadSound(kind, audio.context)
+    )
+  );
+}
+
+function playBuffer(
+  context: AudioContext,
+  master: GainNode,
+  buffer: AudioBuffer
+) {
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(master);
+  source.start();
 }
 
 function tone(
@@ -111,19 +224,12 @@ function noise(
   source.stop(start + options.offset + options.duration + 0.02);
 }
 
-/**
- * Plays one of the classic AIM cues using only synthesized audio.
- * Preferences are read at play time so volume/mute changes apply immediately.
- */
-export function playAimSound(kind: AimSoundKind) {
-  const prefs = useSoundStore.getState();
-  if (prefs.muted || prefs.volume <= 0) return;
-  if (typeof window === "undefined") return;
-
-  const audio = getAudio();
-  if (!audio) return;
-  const { context, master } = audio;
-
+/** Aproximacao sintetizada: usada so se o WAV ainda nao chegou ou falhou. */
+function playSynthCue(
+  context: AudioContext,
+  master: GainNode,
+  kind: AimSoundKind
+) {
   switch (kind) {
     case "message":
       // Bloop duplo ascendente, o "novo instant message".
@@ -165,7 +271,7 @@ export function playAimSound(kind: AimSoundKind) {
       break;
 
     case "signOn":
-      // Dobradiça abrindo + sininho de contato online.
+      // Dobradica abrindo + sininho de contato online.
       noise(context, master, {
         offset: 0,
         duration: 0.28,
@@ -191,7 +297,7 @@ export function playAimSound(kind: AimSoundKind) {
       break;
 
     case "signOff":
-      // Dobradiça fechando com um baque grave.
+      // Dobradica fechando com um baque grave.
       noise(context, master, {
         offset: 0,
         duration: 0.26,
@@ -223,4 +329,29 @@ export function playAimSound(kind: AimSoundKind) {
       });
       break;
   }
+}
+
+/**
+ * Toca um dos cues do AIM. Preferencias sao lidas na hora, entao volume/mudo
+ * valem imediatamente. O WAV e usado quando ja esta em cache; na primeira vez
+ * o som sintetizado entra na hora enquanto o arquivo carrega em segundo plano.
+ */
+export function playAimSound(kind: AimSoundKind) {
+  const prefs = useSoundStore.getState();
+  if (prefs.muted || prefs.volume <= 0) return;
+  if (typeof window === "undefined") return;
+
+  const audio = getAudio();
+  if (!audio) return;
+  const { context, master } = audio;
+
+  const buffered = bufferCache.get(kind);
+  if (buffered) {
+    playBuffer(context, master, buffered);
+    return;
+  }
+
+  // Aquece o cache para as proximas reproducoes.
+  void loadSound(kind, context);
+  playSynthCue(context, master, kind);
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useAolStore } from "../../stores/useAolStore";
 import { useSessionStore } from "../../stores/useSessionStore";
 import { useWindowStore } from "../../stores/useWindowStore";
-import { playAimSound } from "../../utils/aimSounds";
+import { playAimSound, preloadAimSounds } from "../../utils/aimSounds";
 
 /**
  * Observes AIM state while the messenger is open and signed in, playing the
@@ -28,6 +28,11 @@ export function AimSoundEffects() {
     ? contacts.find((contact) => contact.id === identityId)
     : undefined;
   const listening = Boolean(aimOpen && activeContact);
+
+  // Carrega o pack em segundo plano para o primeiro cue ja sair em WAV.
+  useEffect(() => {
+    if (aimOpen) void preloadAimSounds();
+  }, [aimOpen]);
 
   const workingStatuses = useRef<Map<string, boolean> | null>(null);
   const knownMessageIds = useRef<Set<string>>(new Set());

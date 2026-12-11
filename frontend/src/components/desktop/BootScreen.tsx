@@ -4,12 +4,17 @@ import {
   playDegauss,
   playHddClick,
   playPostBeep,
-  startFanHum,
 } from "../../utils/bootSounds";
+import {
+  playPowerButtonPress,
+  prefetchPcSoundBytes,
+  preloadPcSounds,
+} from "../../utils/pcSoundscape";
 import { CrtOverlay } from "./CrtOverlay";
 import "./BootScreen.css";
 
 interface BootScreenProps {
+  onPowerOn?: () => void;
   onComplete: () => void;
 }
 
@@ -83,7 +88,7 @@ function OgosFlag() {
   );
 }
 
-export function BootScreen({ onComplete }: BootScreenProps) {
+export function BootScreen({ onPowerOn, onComplete }: BootScreenProps) {
   const [phase, setPhase] = useState<BootPhase>("power");
   const [visibleLines, setVisibleLines] = useState(0);
   const [ramKb, setRamKb] = useState(0);
@@ -92,6 +97,10 @@ export function BootScreen({ onComplete }: BootScreenProps) {
   useEffect(() => {
     onCompleteRef.current = onComplete;
   }, [onComplete]);
+
+  useEffect(() => {
+    void prefetchPcSoundBytes();
+  }, []);
 
   const booting = phase !== "power";
 
@@ -102,7 +111,6 @@ export function BootScreen({ onComplete }: BootScreenProps) {
     const intervals: number[] = [];
     let finished = false;
     const audio = createBootAudio();
-    const stopFan = audio ? startFanHum(audio) : null;
     if (audio) playDegauss(audio, 0.45);
 
     const later = (ms: number, fn: () => void) => {
@@ -122,7 +130,6 @@ export function BootScreen({ onComplete }: BootScreenProps) {
     const teardown = () => {
       timers.forEach((id) => window.clearTimeout(id));
       intervals.forEach((id) => window.clearInterval(id));
-      stopFan?.();
       if (audio) window.setTimeout(() => audio.close(), 1000);
     };
 
@@ -186,7 +193,12 @@ export function BootScreen({ onComplete }: BootScreenProps) {
             className="ogos-power-btn"
             autoFocus
             aria-label="Ligar o computador"
-            onClick={() => setPhase("warmup")}
+            onClick={() => {
+              playPowerButtonPress();
+              void preloadPcSounds();
+              onPowerOn?.();
+              setPhase("warmup");
+            }}
           >
             <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true">
               <path

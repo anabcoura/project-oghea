@@ -18,6 +18,8 @@ import { WallpaperProperties } from "./components/desktop/WallpaperProperties";
 import { DialerDialog } from "./components/desktop/DialerDialog";
 import { AimSoundEffects } from "./components/desktop/AimSoundEffects";
 import { CrtOverlay } from "./components/desktop/CrtOverlay";
+import { PcSoundscape } from "./components/desktop/PcSoundscape";
+import { playXpStartupSound } from "./utils/pcSoundscape";
 import { useConnectionStore } from "./stores/useConnectionStore";
 import { useDisplayStore } from "./stores/useDisplayStore";
 import type { AppWindowId } from "./stores/useWindowStore";
@@ -137,9 +139,28 @@ function App() {
     }
     return false;
   });
+  const [pcPoweredOn, setPcPoweredOn] = useState(false);
+
+  const handlePowerOn = useCallback(() => {
+    setPcPoweredOn(true);
+  }, []);
+
   const handleBootComplete = useCallback(() => {
+    playXpStartupSound();
     setBootDone(true);
   }, []);
+
+  // Se voltou do redirect Discord OAuth (bootDone ja true), religa o ambiente sonoro na primeira interacao
+  useEffect(() => {
+    if (!bootDone || pcPoweredOn) return;
+    const resume = () => setPcPoweredOn(true);
+    window.addEventListener("pointerdown", resume, { once: true });
+    window.addEventListener("keydown", resume, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", resume);
+      window.removeEventListener("keydown", resume);
+    };
+  }, [bootDone, pcPoweredOn]);
 
   const connectionStatus = useConnectionStore((state) => state.status);
   const dialerOpen = useConnectionStore((state) => state.dialerOpen);
@@ -344,12 +365,21 @@ function App() {
   }, []);
 
   if (!bootDone) {
-    return <BootScreen onComplete={handleBootComplete} />;
+    return (
+      <>
+        <PcSoundscape active={pcPoweredOn} />
+        <BootScreen
+          onPowerOn={handlePowerOn}
+          onComplete={handleBootComplete}
+        />
+      </>
+    );
   }
 
   if (!user) {
     return (
       <>
+        <PcSoundscape active={pcPoweredOn} />
         <LoginScreen />
         <CrtOverlay />
       </>
@@ -516,15 +546,17 @@ function App() {
   };
 
   return (
-    <div
-      className="xp-desktop"
-      style={
-        wallpaper
-          ? { backgroundImage: `url("${wallpaper}")` }
-          : undefined
-      }
-      onContextMenu={handleDesktopContextMenu}
-    >
+    <>
+      <PcSoundscape active={pcPoweredOn} />
+      <div
+        className="xp-desktop"
+        style={
+          wallpaper
+            ? { backgroundImage: `url("${wallpaper}")` }
+            : undefined
+        }
+        onContextMenu={handleDesktopContextMenu}
+      >
       {/* 1. Ícones da Área de Trabalho (42px) */}
       {showIcons && !refreshing && (
         <div className="xp-desktop-icons">
@@ -756,7 +788,8 @@ function App() {
       )}
 
       <CrtOverlay />
-    </div>
+      </div>
+    </>
   );
 }
 

@@ -8,13 +8,15 @@ interface BootScreenProps {
 
 type BootPhase = "crt" | "bios" | "ogos" | "fadeout";
 
-const CRT_MS = 1050;
-const BIOS_MS = 950;
-const OGOS_MS = 2700;
-const FADEOUT_MS = 320;
+const CRT_MS = 1550;
+const BIOS_MS = 2650;
+const OGOS_MS = 4300;
+const FADEOUT_MS = 420;
 
 export function BootScreen({ onComplete }: BootScreenProps) {
   const [phase, setPhase] = useState<BootPhase>("crt");
+  const [biosStep, setBiosStep] = useState(0);
+  const [ramKb, setRamKb] = useState(65536);
   const finishedRef = useRef(false);
 
   const finish = () => {
@@ -24,7 +26,22 @@ export function BootScreen({ onComplete }: BootScreenProps) {
   };
 
   useEffect(() => {
-    const tBios = window.setTimeout(() => setPhase("bios"), CRT_MS);
+    const tBios = window.setTimeout(() => {
+      setPhase("bios");
+      setBiosStep(1);
+    }, CRT_MS);
+
+    // Contagem travada de RAM e deteccao de discos na BIOS
+    const tRam1 = window.setTimeout(() => setRamKb(196608), CRT_MS + 240);
+    const tRam2 = window.setTimeout(() => setRamKb(393216), CRT_MS + 480);
+    const tRam3 = window.setTimeout(() => {
+      setRamKb(524288);
+      setBiosStep(2);
+    }, CRT_MS + 760);
+    const tHdd1 = window.setTimeout(() => setBiosStep(3), CRT_MS + 1350);
+    const tHdd2 = window.setTimeout(() => setBiosStep(4), CRT_MS + 1850);
+    const tBootLine = window.setTimeout(() => setBiosStep(5), CRT_MS + 2250);
+
     const tOgos = window.setTimeout(() => setPhase("ogos"), CRT_MS + BIOS_MS);
     const tFade = window.setTimeout(
       () => setPhase("fadeout"),
@@ -45,6 +62,12 @@ export function BootScreen({ onComplete }: BootScreenProps) {
 
     return () => {
       window.clearTimeout(tBios);
+      window.clearTimeout(tRam1);
+      window.clearTimeout(tRam2);
+      window.clearTimeout(tRam3);
+      window.clearTimeout(tHdd1);
+      window.clearTimeout(tHdd2);
+      window.clearTimeout(tBootLine);
       window.clearTimeout(tOgos);
       window.clearTimeout(tFade);
       window.clearTimeout(tDone);
@@ -73,18 +96,32 @@ export function BootScreen({ onComplete }: BootScreenProps) {
             <span>REV 2.04</span>
           </div>
           <div className="ogos-bios-body">
-            <p>OGHEA-PC Pentium(R) 4 CPU 2.80GHz</p>
-            <p>Memory Test : 524288K OK</p>
-            <p style={{ marginTop: 12 }}>
-              Detecting Primary Master ... OGHEA-HD 80GB
+            <p>OGHEA-PC Intel(R) Pentium(R) 4 CPU 2.40GHz</p>
+            <p>
+              Memory Test : {ramKb}K {biosStep >= 2 ? "OK" : ""}
             </p>
-            <p>Detecting Primary Slave  ... OGHEA-CDRW 52X</p>
-            <p style={{ marginTop: 12 }}>
-              Booting from Hard Disk: <strong>OgOS XP Professional</strong>...
-            </p>
+            {biosStep >= 2 && (
+              <p style={{ marginTop: 14 }}>
+                Detecting IDE Primary Master ...{" "}
+                {biosStep >= 3 ? "OGHEA-HD80G 80.0GB" : ""}
+              </p>
+            )}
+            {biosStep >= 3 && (
+              <p>
+                Detecting IDE Primary Slave  ...{" "}
+                {biosStep >= 4 ? "OGHEA-CDRW 52X24X52" : ""}
+              </p>
+            )}
+            {biosStep >= 5 && (
+              <p style={{ marginTop: 14 }}>
+                Verifying DMI Pool Data ........{" "}
+                <strong>Booting OgOS XP Professional</strong>
+                <span className="ogos-bios-cursor">_</span>
+              </p>
+            )}
           </div>
           <div className="ogos-bios-footer">
-            Press DEL to enter SETUP, ESC to skip boot
+            Press DEL to enter SETUP, ESC/SPACE to skip boot
           </div>
         </div>
       )}
@@ -123,8 +160,6 @@ export function BootScreen({ onComplete }: BootScreenProps) {
           </div>
         </div>
       )}
-
-      <div className="ogos-crt-scanlines" aria-hidden="true" />
     </div>
   );
 }

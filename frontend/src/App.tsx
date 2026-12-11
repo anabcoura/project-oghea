@@ -17,7 +17,9 @@ import {
 import { WallpaperProperties } from "./components/desktop/WallpaperProperties";
 import { DialerDialog } from "./components/desktop/DialerDialog";
 import { AimSoundEffects } from "./components/desktop/AimSoundEffects";
+import { CrtOverlay } from "./components/desktop/CrtOverlay";
 import { useConnectionStore } from "./stores/useConnectionStore";
+import { useDisplayStore } from "./stores/useDisplayStore";
 import type { AppWindowId } from "./stores/useWindowStore";
 import { AolMessenger } from "./apps/aol-messenger/AolMessenger";
 import "./components/desktop/Desktop.css";
@@ -130,6 +132,8 @@ function App() {
 
   const connectionStatus = useConnectionStore((state) => state.status);
   const dialerOpen = useConnectionStore((state) => state.dialerOpen);
+  const crtEnabled = useDisplayStore((state) => state.crtEnabled);
+  const toggleCrt = useDisplayStore((state) => state.toggleCrt);
   const connectionLoginUserId = useRef<string | null>(null);
 
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
@@ -329,11 +333,21 @@ function App() {
   }, []);
 
   if (!bootDone) {
-    return <BootScreen onComplete={() => setBootDone(true)} />;
+    return (
+      <>
+        <BootScreen onComplete={() => setBootDone(true)} />
+        <CrtOverlay />
+      </>
+    );
   }
 
   if (!user) {
-    return <LoginScreen />;
+    return (
+      <>
+        <LoginScreen />
+        <CrtOverlay />
+      </>
+    );
   }
 
   const activeProfileName = actingAs ? actingAs.name : user.name;
@@ -713,12 +727,14 @@ function App() {
           autoArrange={autoArrange}
           alignToGrid={alignToGrid}
           showIcons={showIcons}
+          crtEnabled={crtEnabled}
           onSort={(mode) => updateDesktopPrefs({ sortMode: mode })}
           onToggleAutoArrange={handleToggleAutoArrange}
           onToggleAlignToGrid={handleToggleAlignToGrid}
           onToggleShowIcons={() =>
             updateDesktopPrefs({ showIcons: !showIcons })
           }
+          onToggleCrt={toggleCrt}
           onRefresh={handleRefreshDesktop}
           onProperties={() => setPropsOpen(true)}
           onClose={closeCtxMenu}
@@ -732,6 +748,8 @@ function App() {
           onClose={() => setPropsOpen(false)}
         />
       )}
+
+      <CrtOverlay />
     </div>
   );
 }

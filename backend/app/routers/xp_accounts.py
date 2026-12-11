@@ -17,6 +17,8 @@ from app.schemas.schemas import (
     DiscordSessionSchema,
     XpAccountCreateRequest,
     XpAccountSchema,
+    XpWallpaperSchema,
+    XpWallpaperUpdateRequest,
 )
 
 router = APIRouter(prefix="/api/xp-accounts", tags=["xp-accounts"])
@@ -38,6 +40,28 @@ def to_xp_schema(acc: XpAccount) -> XpAccountSchema:
         isNpc=acc.is_npc,
         hasPassword=bool(acc.password),
     )
+
+
+def get_owned_account(
+    db: Session,
+    session: DiscordSessionSchema,
+    account_id: str,
+) -> XpAccount:
+    """Fetch an XP account only when it belongs to the authenticated Discord user."""
+    acc = (
+        db.query(XpAccount)
+        .filter(
+            XpAccount.id == account_id,
+            XpAccount.owner_discord_id == session.discordId,
+        )
+        .first()
+    )
+    if not acc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conta nao encontrada.",
+        )
+    return acc
 
 
 @router.get("", response_model=list[XpAccountSchema])
@@ -132,17 +156,39 @@ def verify_xp_account_password(
         window_seconds=60,
         subject=f"{session.discordId}:{account_id}",
     )
-    acc = (
-        db.query(XpAccount)
-        .filter(
-            XpAccount.id == account_id,
-            XpAccount.owner_discord_id == session.discordId,
-        )
-        .first()
-    )
-    if not acc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Conta nao encontrada.",
-        )
+    acc = get_owned_account(db, session, account_id)
     return {"ok": verify_password(payload.password, acc.password)}
+
+
+@router.get("/{account_id}/wallpaper", response_model=XpWallpaperSchema)
+def get_xp_wallpaper(
+    account_id: str,
+    session: DiscordSessionSchema = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> XpWallpaperSchema:
+    """Return the wallpaper chosen for this Windows XP character."""
+    acc = get_owned_account(db, session, account_id)
+    return XpWallpaperSchema(wallpaper=acc.wallpaper or "")
+
+
+@router.patch("/{account_id}/wallpaper", response_model=XpWallpaperSchema)
+def update_xp_wallpaper(
+    account_id: str,
+    request: Request,
+    payload: XpWallpaperUpdateRequest,
+    session: DiscordSessionSchema = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> XpWallpaperSchema:
+    """Persist a gallery or browser-compressed wallpaper for this XP character."""
+    enforce_rate_limit(
+        request,
+        "xp_wallpaper",
+        max_requests=30,
+        window_seconds=60,
+        subject=f"{session.discordId}:{account_id}",
+    )
+    acc = get_owned_account(db, session, account_id)
+    acc.wallpaper = payload.wallpaper
+    db.commit()
+    db.refresh(acc)
+    return XpWallpaperSchema(wallpaper=acc.wallpaper or "")

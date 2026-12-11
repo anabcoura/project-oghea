@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1200" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="nightSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#030716"/>
+      <stop offset="55%" stop-color="#0a1b3d"/>
+      <stop offset="100%" stop-color="#12345a"/>
+    </linearGradient>
+    <linearGradient id="mountain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#162b47"/>
+      <stop offset="100%" stop-color="#060d18"/>
+    </linearGradient>
+    <radialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e8f4ff" stop-opacity="0.75"/>
+      <stop offset="60%" stop-color="#a9d3ff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#a9d3ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1200" fill="url(#nightSky)"/>
+  <g fill="#d6ecff">
+    <circle cx="140" cy="120" r="2.5" opacity="0.9"/>
+    <circle cx="290" cy="250" r="1.8" opacity="0.7"/>
+    <circle cx="470" cy="90" r="2.2" opacity="0.8"/>
+    <circle cx="640" cy="300" r="1.6" opacity="0.6"/>
+    <circle cx="820" cy="150" r="2.8" opacity="0.9"/>
+    <circle cx="980" cy="330" r="1.8" opacity="0.7"/>
+    <circle cx="1180" cy="100" r="2.1" opacity="0.8"/>
+    <circle cx="1370" cy="220" r="2.6" opacity="0.9"/>
+    <circle cx="1510" cy="90" r="1.8" opacity="0.7"/>
+    <circle cx="150" cy="440" r="1.5" opacity="0.5"/>
+    <circle cx="740" cy="470" r="1.7" opacity="0.5"/>
+    <circle cx="1290" cy="470" r="2" opacity="0.6"/>
+    <circle cx="420" cy="560" r="1.5" opacity="0.5"/>
+    <circle cx="1080" cy="560" r="1.8" opacity="0.5"/>
+  </g>
+  <circle cx="1240" cy="250" r="260" fill="url(#moonGlow)"/>
+  <circle cx="1240" cy="250" r="96" fill="#eef6ff"/>
+  <circle cx="1212" cy="226" r="18" fill="#cddff2" opacity="0.7"/>
+  <circle cx="1272" cy="288" r="11" fill="#cddff2" opacity="0.6"/>
+  <circle cx="1258" cy="210" r="8" fill="#cddff2" opacity="0.5"/>
+  <path d="M0 820 L 260 600 L 470 800 L 700 540 L 980 820 L 1240 640 L 1600 880 V1200 H0 Z" fill="url(#mountain)"/>
+  <path d="M0 1040 Q 380 900 760 1000 T 1600 950 V1200 H0 Z" fill="#040810"/>
+  <g fill="#ffd166" opacity="0.85">
+    <rect x="330" y="980" width="8" height="8"/>
+    <rect x="360" y="1000" width="6" height="6"/>
+    <rect x="980" y="1010" width="8" height="8"/>
+    <rect x="1010" y="990" width="5" height="5"/>
+  </g>
+</svg>

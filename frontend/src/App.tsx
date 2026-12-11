@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type UserProfile, useSessionStore } from "./stores/useSessionStore";
 import { useWindowStore } from "./stores/useWindowStore";
 import { useAolStore } from "./stores/useAolStore";
+import { apiFetch } from "./services/api";
 import { FEATURES } from "./config/features";
 import { LoginScreen } from "./components/desktop/LoginScreen";
 import { WindowFrame } from "./components/desktop/WindowFrame";
@@ -12,6 +13,7 @@ import {
   DesktopContextMenu,
   type IconSortMode,
 } from "./components/desktop/DesktopContextMenu";
+import { WallpaperProperties } from "./components/desktop/WallpaperProperties";
 import type { AppWindowId } from "./stores/useWindowStore";
 import { AolMessenger } from "./apps/aol-messenger/AolMessenger";
 import "./components/desktop/Desktop.css";
@@ -27,6 +29,7 @@ interface DesktopPrefs {
 }
 
 const DESKTOP_PREFS_PREFIX = "oghea_desktop_prefs_";
+const WALLPAPER_STORAGE_PREFIX = "oghea_wallpaper_";
 const ICON_SLOT_WIDTH = 100;
 const ICON_SLOT_HEIGHT = 92;
 const ICON_MARGIN = 12;
@@ -68,6 +71,26 @@ function saveDesktopPrefs(accountId: string, prefs: DesktopPrefs) {
       `${DESKTOP_PREFS_PREFIX}${accountId}`,
       JSON.stringify(prefs)
     );
+  } catch {
+    // Ignora quota ou storage bloqueado
+  }
+}
+
+function loadLocalWallpaper(accountId: string): string {
+  try {
+    return localStorage.getItem(`${WALLPAPER_STORAGE_PREFIX}${accountId}`) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveLocalWallpaper(accountId: string, wallpaper: string) {
+  try {
+    if (wallpaper) {
+      localStorage.setItem(`${WALLPAPER_STORAGE_PREFIX}${accountId}`, wallpaper);
+    } else {
+      localStorage.removeItem(`${WALLPAPER_STORAGE_PREFIX}${accountId}`);
+    }
   } catch {
     // Ignora quota ou storage bloqueado
   }
@@ -119,6 +142,11 @@ function App() {
     ownerId: string | null;
     prefs: DesktopPrefs;
   }>({ ownerId: null, prefs: DEFAULT_DESKTOP_PREFS });
+
+  const [wallpaperState, setWallpaperState] = useState<{
+    ownerId: string | null;
+    wallpaper: string;
+  }>({ ownerId: null, wallpaper: "" });
 
   const desktopOwnerId = userId ?? null;
   if (desktopPrefsState.ownerId !== desktopOwnerId) {
@@ -210,6 +238,54 @@ function App() {
   }, [userId, desktopPrefsState]);
 
   useEffect(() => {
+    if (!userId || !backendAvailable) return;
+    let cancelled = false;
+    void apiFetch<{ wallpaper: string }>(
+      `/api/xp-accounts/${encodeURIComponent(userId)}/wallpaper`
+    )
+      .then((data) => {
+        if (!cancelled) {
+          setWallpaperState({
+            ownerId: userId,
+            wallpaper: data.wallpaper || "",
+          });
+        }
+      })
+      .catch(() => {
+        // Sem wallpaper salvo ou API indisponivel: mantem o Bliss padrao.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, backendAvailable]);
+
+  const handleApplyWallpaper = useCallback(
+    async (nextWallpaper: string) => {
+      if (!userId) {
+        throw new Error("Nenhum personagem carregado.");
+      }
+      if (backendAvailable) {
+        const data = await apiFetch<{ wallpaper: string }>(
+          `/api/xp-accounts/${encodeURIComponent(userId)}/wallpaper`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ wallpaper: nextWallpaper }),
+          }
+        );
+        setWallpaperState({
+          ownerId: userId,
+          wallpaper: data.wallpaper || "",
+        });
+        saveLocalWallpaper(userId, data.wallpaper || "");
+      } else {
+        saveLocalWallpaper(userId, nextWallpaper);
+        setWallpaperState({ ownerId: userId, wallpaper: nextWallpaper });
+      }
+    },
+    [userId, backendAvailable]
+  );
+
+  useEffect(() => {
     const handleResize = () =>
       setViewport({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener("resize", handleResize);
@@ -221,6 +297,12 @@ function App() {
   }
 
   const activeProfileName = actingAs ? actingAs.name : user.name;
+  const wallpaper =
+    wallpaperState.ownerId === user.id
+      ? wallpaperState.wallpaper
+      : backendAvailable
+        ? ""
+        : loadLocalWallpaper(user.id);
 
   interface DesktopIconDef {
     id: string;
@@ -374,7 +456,15 @@ function App() {
   };
 
   return (
-    <div className="xp-desktop" onContextMenu={handleDesktopContextMenu}>
+    <div
+      className="xp-desktop"
+      style={
+        wallpaper
+          ? { backgroundImage: `url("${wallpaper}")` }
+          : undefined
+      }
+      onContextMenu={handleDesktopContextMenu}
+    >
       {/* 1. Ícones da Área de Trabalho (42px) */}
       {showIcons && !refreshing && (
         <div className="xp-desktop-icons">
@@ -590,34 +680,11 @@ function App() {
       )}
 
       {propsOpen && (
-        <div className="xp-props-overlay" style={{ pointerEvents: "none" }}>
-          <div className="window xp-props-dialog" style={{ pointerEvents: "auto" }}>
-            <div className="title-bar">
-              <div className="title-bar-text">Propriedades de Vídeo</div>
-              <div className="title-bar-controls">
-                <button aria-label="Close" onClick={() => setPropsOpen(false)} />
-              </div>
-            </div>
-            <div className="window-body">
-              <div className="xp-props-monitor">
-                <div className="xp-props-monitor-screen" />
-              </div>
-              <p style={{ margin: "4px 0" }}>
-                Plano de fundo: <strong>Bliss</strong>
-              </p>
-              <p style={{ margin: "4px 0" }}>
-                Resolução da tela: <strong>{window.screen.width} por {window.screen.height} pixels</strong>
-              </p>
-              <p style={{ margin: "4px 0" }}>
-                Qualidade da cor: <strong>Cor de qualidade máxima (32 bits)</strong>
-              </p>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 12 }}>
-                <button onClick={() => setPropsOpen(false)}>OK</button>
-                <button onClick={() => setPropsOpen(false)}>Cancelar</button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <WallpaperProperties
+          currentWallpaper={wallpaper}
+          onApply={handleApplyWallpaper}
+          onClose={() => setPropsOpen(false)}
+        />
       )}
     </div>
   );

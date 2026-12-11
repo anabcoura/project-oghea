@@ -19,8 +19,20 @@ export async function apiFetch<T>(
   if (!response.ok) {
     let detail = `Erro HTTP ${response.status}`;
     try {
-      const errData = (await response.json()) as { detail?: string };
-      if (errData?.detail) detail = errData.detail;
+      const errData = (await response.json()) as {
+        detail?:
+          | string
+          | Array<{ msg?: string }>
+          | { msg?: string };
+      };
+      if (typeof errData?.detail === "string") {
+        detail = errData.detail;
+      } else if (Array.isArray(errData?.detail)) {
+        const firstMessage = errData.detail.find((item) => item?.msg)?.msg;
+        if (firstMessage) detail = firstMessage;
+      } else if (errData?.detail?.msg) {
+        detail = errData.detail.msg;
+      }
     } catch {
       // Ignora corpo nao-JSON
     }

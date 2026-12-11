@@ -81,6 +81,12 @@ def harden_database_security() -> None:
         )
         conn.execute(
             text(
+                "ALTER TABLE IF EXISTS xp_accounts "
+                "ADD COLUMN IF NOT EXISTS wallpaper TEXT NOT NULL DEFAULT ''"
+            )
+        )
+        conn.execute(
+            text(
                 "ALTER TABLE IF EXISTS aim_messages "
                 "ADD COLUMN IF NOT EXISTS deleted_for JSON DEFAULT '[]'::json"
             )

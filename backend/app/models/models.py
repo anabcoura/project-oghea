@@ -15,6 +15,7 @@ class XpAccount(Base):
     owner_discord_id: Mapped[str] = mapped_column(String(80), index=True)
     name: Mapped[str] = mapped_column(String(80), unique=True, index=True)
     avatar: Mapped[str] = mapped_column(Text)
+    wallpaper: Mapped[str] = mapped_column(Text, default="")
     role: Mapped[str] = mapped_column(String(20), default="player")
     is_npc: Mapped[bool] = mapped_column(Boolean, default=False)
     password: Mapped[str] = mapped_column(String(120), default="")

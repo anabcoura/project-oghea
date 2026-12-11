@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1200" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="forestSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4f9fe0"/>
+      <stop offset="62%" stop-color="#a9d8f5"/>
+      <stop offset="100%" stop-color="#e8f6ff"/>
+    </linearGradient>
+    <linearGradient id="hillA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#79b955"/>
+      <stop offset="100%" stop-color="#3f7d33"/>
+    </linearGradient>
+    <linearGradient id="hillB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5da444"/>
+      <stop offset="100%" stop-color="#255722"/>
+    </linearGradient>
+    <linearGradient id="hillC" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3f8636"/>
+      <stop offset="100%" stop-color="#123f16"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1200" fill="url(#forestSky)"/>
+  <g fill="#ffffff" opacity="0.85">
+    <ellipse cx="320" cy="210" rx="150" ry="52"/>
+    <ellipse cx="420" cy="190" rx="110" ry="44"/>
+    <ellipse cx="240" cy="196" rx="90" ry="36"/>
+    <ellipse cx="1240" cy="160" rx="170" ry="48"/>
+    <ellipse cx="1360" cy="176" rx="110" ry="38"/>
+  </g>
+  <path d="M0 760 Q 300 600 640 730 T 1260 690 T 1600 760 V1200 H0 Z" fill="url(#hillA)"/>
+  <path d="M0 900 Q 380 740 780 880 T 1600 840 V1200 H0 Z" fill="url(#hillB)"/>
+  <path d="M0 1060 Q 460 930 900 1040 T 1600 1000 V1200 H0 Z" fill="url(#hillC)"/>
+  <g fill="#1c4d1c">
+    <path d="M250 860 l 38 110 h -76 Z"/>
+    <path d="M210 930 l 46 130 h -92 Z"/>
+    <path d="M1320 830 l 34 100 h -68 Z"/>
+    <path d="M1280 900 l 42 120 h -84 Z"/>
+  </g>
+  <g stroke="#ffffff" stroke-width="3" opacity="0.5">
+    <path d="M500 1010 q 60 -22 120 0"/>
+    <path d="M1050 1070 q 70 -24 140 0"/>
+  </g>
+</svg>

@@ -9,12 +9,51 @@ UserRole = Literal["player", "master"]
 AolStatus = Literal["online", "away", "offline"]
 
 SAFE_LOCAL_AVATAR_RE = re.compile(r"^/xp/(avatars|icons)/[A-Za-z0-9_()\-]+\.(png|jpg|jpeg|gif|svg|webp)$")
+SAFE_LOCAL_WALLPAPER_RE = re.compile(
+    r"^/xp/(?:[A-Za-z0-9_()\-]+/)*[A-Za-z0-9_()\-]+\.(png|jpg|jpeg|gif|svg|webp)$"
+)
 SAFE_DISCORD_AVATAR_RE = re.compile(r"^https://cdn\.discordapp\.com/avatars/[0-9]+/[A-Za-z0-9_]+\.(png|webp|jpg)$")
 DATA_PNG_PREFIX = "data:image/png;base64,"
 MAX_AVATAR_DATA_URL_LEN = 48_000
+MAX_WALLPAPER_BYTES = 500 * 1024
+MAX_WALLPAPER_DATA_URL_LEN = 700_000
+WALLPAPER_DATA_PREFIXES = (
+    "data:image/jpeg;base64,",
+    "data:image/png;base64,",
+    "data:image/webp;base64,",
+)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SAFE_COLOR_RE = re.compile(r"^(transparent|#[0-9a-fA-F]{3,8})$")
 SAFE_FONT_RE = re.compile(r"^[A-Za-z0-9 ,\-_'\\\"]{1,80}$")
+
+
+def sanitize_wallpaper(value: str) -> str:
+    """Allow only bundled /xp wallpapers or compressed JPEG/PNG/WebP data URLs up to 500 KB."""
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return ""
+    if SAFE_LOCAL_WALLPAPER_RE.match(cleaned):
+        return cleaned
+    for prefix in WALLPAPER_DATA_PREFIXES:
+        if not cleaned.startswith(prefix):
+            continue
+        if len(cleaned) > MAX_WALLPAPER_DATA_URL_LEN:
+            raise ValueError("Papel de parede muito grande (limite de 500 KB).")
+        try:
+            raw = base64.b64decode(cleaned[len(prefix):], validate=True)
+        except Exception as exc:
+            raise ValueError("Formato base64 de papel de parede invalido.") from exc
+        if len(raw) > MAX_WALLPAPER_BYTES:
+            raise ValueError("Papel de parede muito grande (limite de 500 KB).")
+        is_jpeg = raw[:3] == b"\xff\xd8\xff"
+        is_png = raw[:8] == PNG_SIGNATURE
+        is_webp = raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+        if not (is_jpeg or is_png or is_webp):
+            raise ValueError("Arquivo de papel de parede invalido.")
+        return cleaned
+    raise ValueError(
+        "Papel de parede invalido. Escolha um da galeria ou envie uma imagem pelo seletor."
+    )
 
 
 def sanitize_avatar_path(value: str) -> str:
@@ -75,6 +114,19 @@ class XpAccountSchema(BaseModel):
     role: UserRole
     isNpc: bool
     hasPassword: bool = False
+
+
+class XpWallpaperSchema(BaseModel):
+    wallpaper: str
+
+
+class XpWallpaperUpdateRequest(BaseModel):
+    wallpaper: str = Field(default="", max_length=MAX_WALLPAPER_DATA_URL_LEN)
+
+    @field_validator("wallpaper")
+    @classmethod
+    def validate_wallpaper(cls, v: str) -> str:
+        return sanitize_wallpaper(v)
 
 
 class AolTextStyleSchema(BaseModel):

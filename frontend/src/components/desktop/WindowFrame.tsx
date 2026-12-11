@@ -27,7 +27,7 @@ export function WindowFrame({ id, statusBarText, children }: WindowFrameProps) {
 
   const dragOffset = useRef<{ offsetX: number; offsetY: number } | null>(null);
 
-  if (!win.isOpen || win.isMinimized) {
+  if (!win.isOpen || (win.isMinimized && win.animation !== "minimize")) {
     return null;
   }
 
@@ -139,10 +139,29 @@ export function WindowFrame({ id, statusBarText, children }: WindowFrameProps) {
         flexDirection: "column",
       };
 
+  const renderedTop = win.isMaximized ? 0 : win.position.y;
+  const renderedHeight = win.isMaximized
+    ? window.innerHeight - 34
+    : win.size.height;
+  const taskbarDrop = Math.max(
+    0,
+    window.innerHeight - TASKBAR_HEIGHT - (renderedTop + renderedHeight / 2)
+  );
+  const animationStyle = {
+    "--xp-taskbar-y": `${taskbarDrop}px`,
+  } as React.CSSProperties;
+
+  const animationClass =
+    win.animation === "minimize"
+      ? " xp-window-minimizing"
+      : win.animation === "restore"
+        ? " xp-window-restoring"
+        : "";
+
   return (
     <div
-      className="window xp-window-frame"
-      style={windowStyle}
+      className={`window xp-window-frame${animationClass}`}
+      style={{ ...windowStyle, ...animationStyle }}
       onMouseDown={() => focusWindow(id)}
     >
       <div

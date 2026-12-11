@@ -3,8 +3,12 @@ import { type XpIconName } from "../components/desktop/XpIcons";
 import { useConnectionStore } from "./useConnectionStore";
 
 export type AppWindowId = "social" | "bank" | "aol" | "master";
+export type WindowAnimation = "minimize" | "restore" | null;
 
 const INTERNET_APP_IDS: AppWindowId[] = ["social", "bank", "aol"];
+const MINIMIZE_ANIMATION_MS = 190;
+const RESTORE_ANIMATION_MS = 190;
+const animationTimers = new Map<AppWindowId, number>();
 
 export interface WindowState {
   id: AppWindowId;
@@ -13,6 +17,7 @@ export interface WindowState {
   isOpen: boolean;
   isMinimized: boolean;
   isMaximized: boolean;
+  animation: WindowAnimation;
   zIndex: number;
   position: { x: number; y: number };
   size: { width: number; height: number };
@@ -44,6 +49,7 @@ const INITIAL_WINDOWS: Record<AppWindowId, WindowState> = {
     isOpen: false,
     isMinimized: false,
     isMaximized: false,
+    animation: null,
     zIndex: 10,
     position: { x: 80, y: 40 },
     size: { width: 720, height: 500 },
@@ -55,6 +61,7 @@ const INITIAL_WINDOWS: Record<AppWindowId, WindowState> = {
     isOpen: false,
     isMinimized: false,
     isMaximized: false,
+    animation: null,
     zIndex: 11,
     position: { x: 160, y: 80 },
     size: { width: 600, height: 440 },
@@ -66,6 +73,7 @@ const INITIAL_WINDOWS: Record<AppWindowId, WindowState> = {
     isOpen: false,
     isMinimized: false,
     isMaximized: false,
+    animation: null,
     zIndex: 12,
     position: { x: 240, y: 50 },
     size: { width: 640, height: 470 },
@@ -77,6 +85,7 @@ const INITIAL_WINDOWS: Record<AppWindowId, WindowState> = {
     isOpen: false,
     isMinimized: false,
     isMaximized: false,
+    animation: null,
     zIndex: 13,
     position: { x: 120, y: 60 },
     size: { width: 760, height: 520 },
@@ -84,124 +93,211 @@ const INITIAL_WINDOWS: Record<AppWindowId, WindowState> = {
   },
 };
 
-export const useWindowStore = create<WindowStoreState>((set) => ({
-  windows: INITIAL_WINDOWS,
-  activeWindowId: null,
-  topZIndex: 20,
-
-  openWindow: (id) => {
-    if (
-      INTERNET_APP_IDS.includes(id) &&
-      useConnectionStore.getState().status !== "connected"
-    ) {
-      useConnectionStore.getState().openDialer();
-      return;
+export const useWindowStore = create<WindowStoreState>((set, get) => {
+  const clearAnimationTimer = (id: AppWindowId) => {
+    const timer = animationTimers.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      animationTimers.delete(id);
     }
+  };
+
+  const finishAnimation = (id: AppWindowId, animation: Exclude<WindowAnimation, null>) => {
+    animationTimers.delete(id);
     set((state) => {
-      const nextZ = state.topZIndex + 1;
+      const win = state.windows[id];
+      if (!win || win.animation !== animation) return state;
       return {
-        topZIndex: nextZ,
-        activeWindowId: id,
         windows: {
           ...state.windows,
           [id]: {
-            ...state.windows[id],
-            isOpen: true,
-            isMinimized: false,
-            zIndex: nextZ,
+            ...win,
+            animation: null,
+            ...(animation === "minimize" ? { isMinimized: true } : {}),
           },
         },
       };
     });
-  },
+  };
 
-  closeWindow: (id) =>
-    set((state) => ({
-      activeWindowId: state.activeWindowId === id ? null : state.activeWindowId,
-      windows: {
-        ...state.windows,
-        [id]: {
-          ...state.windows[id],
-          isOpen: false,
-          isMinimized: false,
-          isMaximized: false,
-        },
-      },
-    })),
+  const startAnimation = (
+    id: AppWindowId,
+    animation: Exclude<WindowAnimation, null>
+  ) => {
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const delay = reduceMotion
+      ? 0
+      : animation === "minimize"
+        ? MINIMIZE_ANIMATION_MS
+        : RESTORE_ANIMATION_MS;
+    animationTimers.set(
+      id,
+      window.setTimeout(() => finishAnimation(id, animation), delay)
+    );
+  };
 
-  minimizeWindow: (id) =>
-    set((state) => ({
-      activeWindowId: state.activeWindowId === id ? null : state.activeWindowId,
-      windows: {
-        ...state.windows,
-        [id]: {
-          ...state.windows[id],
-          isMinimized: true,
-        },
-      },
-    })),
+  return {
+    windows: INITIAL_WINDOWS,
+    activeWindowId: null,
+    topZIndex: 20,
 
-  toggleMaximizeWindow: (id) =>
-    set((state) => {
-      const nextZ = state.topZIndex + 1;
-      return {
-        topZIndex: nextZ,
-        activeWindowId: id,
+    openWindow: (id) => {
+      if (
+        INTERNET_APP_IDS.includes(id) &&
+        useConnectionStore.getState().status !== "connected"
+      ) {
+        useConnectionStore.getState().openDialer();
+        return;
+      }
+
+      const before = get().windows[id];
+      const restoring =
+        before.isOpen &&
+        (before.isMinimized ||
+          before.animation === "minimize" ||
+          before.animation === "restore");
+      clearAnimationTimer(id);
+
+      set((state) => {
+        const nextZ = state.topZIndex + 1;
+        return {
+          topZIndex: nextZ,
+          activeWindowId: id,
+          windows: {
+            ...state.windows,
+            [id]: {
+              ...state.windows[id],
+              isOpen: true,
+              isMinimized: false,
+              animation: restoring ? "restore" : null,
+              zIndex: nextZ,
+            },
+          },
+        };
+      });
+
+      if (restoring) startAnimation(id, "restore");
+    },
+
+    closeWindow: (id) => {
+      clearAnimationTimer(id);
+      set((state) => ({
+        activeWindowId: state.activeWindowId === id ? null : state.activeWindowId,
         windows: {
           ...state.windows,
           [id]: {
             ...state.windows[id],
-            isMaximized: !state.windows[id].isMaximized,
-            zIndex: nextZ,
+            isOpen: false,
+            isMinimized: false,
+            isMaximized: false,
+            animation: null,
           },
         },
-      };
-    }),
+      }));
+    },
 
-  focusWindow: (id) =>
-    set((state) => {
-      const nextZ = state.topZIndex + 1;
-      return {
-        topZIndex: nextZ,
-        activeWindowId: id,
+    minimizeWindow: (id) => {
+      const before = get().windows[id];
+      if (!before.isOpen || before.isMinimized || before.animation === "minimize") {
+        return;
+      }
+      clearAnimationTimer(id);
+
+      set((state) => ({
+        activeWindowId: state.activeWindowId === id ? null : state.activeWindowId,
         windows: {
           ...state.windows,
           [id]: {
             ...state.windows[id],
             isMinimized: false,
-            zIndex: nextZ,
+            animation: "minimize",
           },
         },
-      };
-    }),
+      }));
 
-  moveWindow: (id, position) =>
-    set((state) => ({
-      windows: {
-        ...state.windows,
-        [id]: {
-          ...state.windows[id],
-          position,
+      startAnimation(id, "minimize");
+    },
+
+    toggleMaximizeWindow: (id) => {
+      if (get().windows[id].animation === "minimize") return;
+      set((state) => {
+        const nextZ = state.topZIndex + 1;
+        return {
+          topZIndex: nextZ,
+          activeWindowId: id,
+          windows: {
+            ...state.windows,
+            [id]: {
+              ...state.windows[id],
+              isMaximized: !state.windows[id].isMaximized,
+              zIndex: nextZ,
+            },
+          },
+        };
+      });
+    },
+
+    focusWindow: (id) => {
+      const before = get().windows[id];
+      const shouldRestore =
+        before.isMinimized || before.animation === "minimize";
+      const keepRestoring = before.animation === "restore";
+
+      if (before.animation === "minimize") clearAnimationTimer(id);
+
+      set((state) => {
+        const nextZ = state.topZIndex + 1;
+        return {
+          topZIndex: nextZ,
+          activeWindowId: id,
+          windows: {
+            ...state.windows,
+            [id]: {
+              ...state.windows[id],
+              isMinimized: false,
+              animation:
+                shouldRestore || keepRestoring ? "restore" : null,
+              zIndex: nextZ,
+            },
+          },
+        };
+      });
+
+      if (shouldRestore) startAnimation(id, "restore");
+    },
+
+    moveWindow: (id, position) =>
+      set((state) => ({
+        windows: {
+          ...state.windows,
+          [id]: {
+            ...state.windows[id],
+            position,
+          },
         },
-      },
-    })),
+      })),
 
-  setWindowGeometry: (id, { x, y, width, height }) =>
-    set((state) => ({
-      windows: {
-        ...state.windows,
-        [id]: {
-          ...state.windows[id],
-          position: { x, y },
-          size: { width, height },
+    setWindowGeometry: (id, { x, y, width, height }) =>
+      set((state) => ({
+        windows: {
+          ...state.windows,
+          [id]: {
+            ...state.windows[id],
+            position: { x, y },
+            size: { width, height },
+          },
         },
-      },
-    })),
+      })),
 
-  resetWindows: () =>
-    set({
-      windows: INITIAL_WINDOWS,
-      activeWindowId: null,
-      topZIndex: 20,
-    }),
-}));
+    resetWindows: () => {
+      Array.from(animationTimers.keys()).forEach(clearAnimationTimer);
+      set({
+        windows: INITIAL_WINDOWS,
+        activeWindowId: null,
+        topZIndex: 20,
+      });
+    },
+  };
+});

@@ -1,7 +1,19 @@
 {
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/xp/*", "/assets/*", "/*.png", "/*.ico", "/*.svg", "/*.css", "/*.js"]
+    "exclude": [
+      "/xp/*",
+      "/sounds/*",
+      "/assets/*",
+      "/*.png",
+      "/*.ico",
+      "/*.svg",
+      "/*.css",
+      "/*.js",
+      "/*.wav",
+      "/*.mp3",
+      "/*.ogg"
+    ]
   },
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",

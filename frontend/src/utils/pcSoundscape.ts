@@ -41,6 +41,14 @@ const KEYBOARD_CANDIDATES = [
   "/sounds/keyboard.ogg",
 ] as const;
 
+const MOUSE_CANDIDATES = [
+  "/sounds/mouse-clicking.mp3",
+  "/sounds/mouse_click.mp3",
+  "/sounds/mouse_click.wav",
+  "/sounds/mouse.mp3",
+  "/sounds/mouse.wav",
+] as const;
+
 const HDD_CANDIDATES = [
   "/sounds/hdd.mp3",
   "/sounds/hdd.wav",
@@ -64,6 +72,7 @@ interface ParsedKeyboardBank {
 let parsedKeyboardBank: ParsedKeyboardBank | null = null;
 let keyboardSliceCursor = 0;
 let cachedMouseClickBuf: AudioBuffer | null = null;
+let cachedMouseTrimOffsetSec: number | null = null;
 let lastMouseClickAt = 0;
 let realAmbientPlaying = false;
 let prewarmedAmbientEl: HTMLAudioElement | null = null;
@@ -83,6 +92,7 @@ function getSharedContext(): AudioContext | null {
     decodedCache.clear();
     parsedKeyboardBank = null;
     cachedMouseClickBuf = null;
+    cachedMouseTrimOffsetSec = null;
   }
   void sharedCtx.resume().catch(() => undefined);
   return sharedCtx;
@@ -293,6 +303,7 @@ export async function prefetchPcSoundBytes(): Promise<void> {
     fetchFirstRawBytes("startup", STARTUP_CANDIDATES),
     fetchFirstRawBytes("shutdown", SHUTDOWN_CANDIDATES),
     fetchFirstRawBytes("keyboard", KEYBOARD_CANDIDATES),
+    fetchFirstRawBytes("mouse", MOUSE_CANDIDATES),
     fetchFirstRawBytes("hdd", HDD_CANDIDATES),
   ]);
 }
@@ -305,6 +316,7 @@ export async function preloadPcSounds(): Promise<void> {
     loadFirstAvailable("startup", STARTUP_CANDIDATES, ctx),
     loadFirstAvailable("shutdown", SHUTDOWN_CANDIDATES, ctx),
     ensureKeyboardBank(ctx),
+    loadFirstAvailable("mouse", MOUSE_CANDIDATES, ctx),
     loadFirstAvailable("hdd", HDD_CANDIDATES, ctx),
   ]);
 }
@@ -659,17 +671,75 @@ function getCleanMouseClickBuffer(ctx: AudioContext): AudioBuffer {
 }
 
 /**
- * Clique sutil e consistente de mouse (somente no mousedown, com debounce e limpeza automatica).
+ * Detecta eventual silencio inicial de encoder MP3 para que o clique do arquivo
+ * `/sounds/mouse-clicking.mp3` saia com 0ms de atraso no instante do mousedown.
+ */
+function getMouseBufferOffsetSec(buf: AudioBuffer): number {
+  if (cachedMouseTrimOffsetSec !== null) return cachedMouseTrimOffsetSec;
+  const ch0 = buf.getChannelData(0);
+  let peak = 0;
+  for (let i = 0; i < ch0.length; i += 1) {
+    const a = Math.abs(ch0[i]);
+    if (a > peak) peak = a;
+  }
+  const thresh = Math.max(0.004, peak * 0.08);
+  let firstIdx = 0;
+  for (let i = 0; i < ch0.length; i += 1) {
+    if (Math.abs(ch0[i]) >= thresh) {
+      firstIdx = i;
+      break;
+    }
+  }
+  const preRoll = Math.floor(buf.sampleRate * 0.0015);
+  cachedMouseTrimOffsetSec = Math.max(0, firstIdx - preRoll) / buf.sampleRate;
+  return cachedMouseTrimOffsetSec;
+}
+
+/**
+ * Clique de mouse: usa `/sounds/mouse-clicking.mp3` com 0ms de latencia
+ * (ou o micro-pulso deterministico como fallback se o arquivo nao existir).
  */
 export function playSubtleMouseClick(): void {
   const prefs = useSoundStore.getState();
   if (prefs.muted || prefs.volume <= 0) return;
   const wallNow = performance.now();
-  if (wallNow - lastMouseClickAt < 45) return;
+  if (wallNow - lastMouseClickAt < 40) return;
   lastMouseClickAt = wallNow;
 
   const ctx = getSharedContext();
-  if (!ctx || ctx.state !== "running") return;
+  if (!ctx) return;
+
+  const playRealMouse = (buf: AudioBuffer) => {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 0.98 + Math.random() * 0.04;
+
+    const g = ctx.createGain();
+    g.gain.value = prefs.volume * 0.48;
+
+    src.connect(g).connect(ctx.destination);
+    src.onended = () => {
+      g.disconnect();
+    };
+    src.start(0, getMouseBufferOffsetSec(buf));
+  };
+
+  if (decodedCache.has("mouse")) {
+    const customBuf = decodedCache.get("mouse");
+    if (customBuf) {
+      playRealMouse(customBuf);
+      return;
+    }
+  } else {
+    void loadFirstAvailable("mouse", MOUSE_CANDIDATES, ctx).then((buf) => {
+      if (buf) playRealMouse(buf);
+    });
+    if (rawBytesCache.get("mouse")) {
+      return;
+    }
+  }
+
+  if (ctx.state !== "running") return;
 
   const src = ctx.createBufferSource();
   src.buffer = getCleanMouseClickBuffer(ctx);

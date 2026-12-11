@@ -41,6 +41,14 @@ const KEYBOARD_CANDIDATES = [
   "/sounds/keyboard.ogg",
 ] as const;
 
+const HDD_CANDIDATES = [
+  "/sounds/hdd.mp3",
+  "/sounds/hdd.wav",
+  "/sounds/hdd.ogg",
+  "/sounds/hdd_seek.mp3",
+  "/sounds/hdd_seek.wav",
+] as const;
+
 interface KeystrokeSlice {
   startSec: number;
   durationSec: number;
@@ -55,6 +63,8 @@ interface ParsedKeyboardBank {
 
 let parsedKeyboardBank: ParsedKeyboardBank | null = null;
 let keyboardSliceCursor = 0;
+let cachedMouseClickBuf: AudioBuffer | null = null;
+let lastMouseClickAt = 0;
 
 let sharedCtx: AudioContext | null = null;
 const rawBytesCache = new Map<string, ArrayBuffer | null>();
@@ -70,6 +80,7 @@ function getSharedContext(): AudioContext | null {
     sharedCtx = new AudioContextClass();
     decodedCache.clear();
     parsedKeyboardBank = null;
+    cachedMouseClickBuf = null;
   }
   void sharedCtx.resume().catch(() => undefined);
   return sharedCtx;
@@ -275,6 +286,7 @@ export async function prefetchPcSoundBytes(): Promise<void> {
     fetchFirstRawBytes("shutdown", SHUTDOWN_CANDIDATES),
     fetchFirstRawBytes("ambient", AMBIENT_CANDIDATES),
     fetchFirstRawBytes("keyboard", KEYBOARD_CANDIDATES),
+    fetchFirstRawBytes("hdd", HDD_CANDIDATES),
   ]);
 }
 
@@ -287,6 +299,7 @@ export async function preloadPcSounds(): Promise<void> {
     loadFirstAvailable("shutdown", SHUTDOWN_CANDIDATES, ctx),
     loadFirstAvailable("ambient", AMBIENT_CANDIDATES, ctx),
     ensureKeyboardBank(ctx),
+    loadFirstAvailable("hdd", HDD_CANDIDATES, ctx),
   ]);
 }
 
@@ -296,6 +309,12 @@ function createWhiteNoise(ctx: AudioContext, seconds: number): AudioBuffer {
   const data = buf.getChannelData(0);
   for (let i = 0; i < len; i += 1) {
     data[i] = Math.random() * 2 - 1;
+  }
+  const fade = Math.min(Math.floor(ctx.sampleRate * 0.02), Math.floor(len / 8));
+  for (let i = 0; i < fade; i += 1) {
+    const w = i / fade;
+    data[i] *= w;
+    data[len - 1 - i] *= w;
   }
   return buf;
 }
@@ -309,6 +328,12 @@ function createBrownNoise(ctx: AudioContext, seconds: number): AudioBuffer {
     const white = Math.random() * 2 - 1;
     last = (last + 0.02 * white) / 1.02;
     data[i] = last * 3.2;
+  }
+  const fade = Math.min(Math.floor(ctx.sampleRate * 0.04), Math.floor(len / 8));
+  for (let i = 0; i < fade; i += 1) {
+    const w = i / fade;
+    data[i] *= w;
+    data[len - 1 - i] *= w;
   }
   return buf;
 }
@@ -599,31 +624,58 @@ export function playXpShutdownSound(): void {
 }
 
 /**
- * Foley sutil de mouse e teclado de membrana anos 2000 (estilo Emily is Away)
- * quando o usuario interage com o sistema operacional.
+ * Cria um buffer deterministico, limpo e curto para o clique sutil de mouse,
+ * evitando variacao aleatoria brusca ou acumulo de nos de audio.
  */
-export function playSubtleMouseClick(isUp = false): void {
+function getCleanMouseClickBuffer(ctx: AudioContext): AudioBuffer {
+  if (cachedMouseClickBuf) return cachedMouseClickBuf;
+  const sr = ctx.sampleRate;
+  const dur = 0.009;
+  const len = Math.max(16, Math.floor(sr * dur));
+  const buf = ctx.createBuffer(1, len, sr);
+  const data = buf.getChannelData(0);
+
+  let lp = 0;
+  for (let i = 0; i < len; i += 1) {
+    const t = i / sr;
+    const env =
+      Math.exp(-t * 620) * Math.sin(Math.min(1, i / (sr * 0.0008)) * (Math.PI / 2));
+    const impulse =
+      Math.sin(2 * Math.PI * 1950 * t) * 0.55 +
+      Math.sin(2 * Math.PI * 3150 * t) * 0.3 +
+      Math.sin(2 * Math.PI * 920 * t) * 0.25;
+    lp = lp * 0.35 + impulse * 0.65;
+    data[i] = lp * env;
+  }
+
+  cachedMouseClickBuf = buf;
+  return buf;
+}
+
+/**
+ * Clique sutil e consistente de mouse (somente no mousedown, com debounce e limpeza automatica).
+ */
+export function playSubtleMouseClick(): void {
   const prefs = useSoundStore.getState();
   if (prefs.muted || prefs.volume <= 0) return;
-  const ctx = getSharedContext();
-  if (!ctx) return;
+  const wallNow = performance.now();
+  if (wallNow - lastMouseClickAt < 45) return;
+  lastMouseClickAt = wallNow;
 
-  const now = ctx.currentTime;
+  const ctx = getSharedContext();
+  if (!ctx || ctx.state !== "running") return;
+
   const src = ctx.createBufferSource();
-  src.buffer = createWhiteNoise(ctx, 0.012);
-  const bp = ctx.createBiquadFilter();
-  bp.type = "bandpass";
-  bp.frequency.value = isUp ? 3200 : 2350;
-  bp.Q.value = 2.0;
+  src.buffer = getCleanMouseClickBuffer(ctx);
 
   const g = ctx.createGain();
-  const peak = prefs.volume * (isUp ? 0.038 : 0.068);
-  g.gain.setValueAtTime(0.0001, now);
-  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), now + 0.0015);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.011);
+  g.gain.value = prefs.volume * 0.055;
 
-  src.connect(bp).connect(g).connect(ctx.destination);
-  src.start(now);
+  src.connect(g).connect(ctx.destination);
+  src.onended = () => {
+    g.disconnect();
+  };
+  src.start();
 }
 
 function playRecordedKeystrokeSlice(
@@ -803,107 +855,78 @@ export function playSubtleKeyRelease(key: string): void {
 }
 
 /**
- * Sintetiza um movimento individual do braco/agulha magnetica (voice-coil actuator)
- * de um HD IDE 7200 RPM abafado dentro do gabinete metalico (sem agudos de "clique de mouse").
+ * Micro-grao seco e nao-tonal (sem osciladores nem filtros ressonantes que soem
+ * como "bipes estranhos"), em volume super discreto abaixo do cooler do gabinete.
  */
-function scheduleSingleHddHeadStep(
+function scheduleSubtleHddGrain(
   ctx: AudioContext,
   dest: AudioNode,
   when: number,
   intensity = 1
 ): void {
-  // 1. Pulso eletromagnetico grave-medio do braco atuador buscando cilindro (~135-220Hz -> 78Hz)
-  const coil = ctx.createOscillator();
-  coil.type = "triangle";
-  const baseFreq = 140 + Math.random() * 68;
-  coil.frequency.setValueAtTime(baseFreq, when);
-  coil.frequency.exponentialRampToValueAtTime(76 + Math.random() * 20, when + 0.019);
-  const coilLp = ctx.createBiquadFilter();
-  coilLp.type = "lowpass";
-  coilLp.frequency.value = 520;
-  const coilGain = ctx.createGain();
-  coilGain.gain.setValueAtTime(0.0001, when);
-  coilGain.gain.exponentialRampToValueAtTime(0.55 * intensity, when + 0.0022);
-  coilGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.021);
-  coil.connect(coilLp).connect(coilGain).connect(dest);
-  coil.start(when);
-  coil.stop(when + 0.025);
+  const src = ctx.createBufferSource();
+  src.buffer = createBrownNoise(ctx, 0.009);
 
-  // 2. Ressonancia mecanica abafada da carcaça do HD na baia ("grrrk/trrrk" ~360-680Hz, corte <880Hz)
-  const bodySrc = ctx.createBufferSource();
-  bodySrc.buffer = createBrownNoise(ctx, 0.022);
-  const bodyBp = ctx.createBiquadFilter();
-  bodyBp.type = "bandpass";
-  bodyBp.frequency.value = 380 + Math.random() * 290;
-  bodyBp.Q.value = 2.8;
-  const caseLp = ctx.createBiquadFilter();
-  caseLp.type = "lowpass";
-  caseLp.frequency.value = 860;
-  const bodyGain = ctx.createGain();
-  bodyGain.gain.setValueAtTime(0.0001, when);
-  bodyGain.gain.exponentialRampToValueAtTime(0.75 * intensity, when + 0.002);
-  bodyGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.019);
-  bodySrc.connect(bodyBp).connect(caseLp).connect(bodyGain).connect(dest);
-  bodySrc.start(when);
+  const bp = ctx.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.frequency.value = 340 + Math.random() * 140;
+  bp.Q.value = 0.65;
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 680;
+
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.linearRampToValueAtTime(0.55 * intensity, when + 0.0015);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.008);
+
+  src.connect(bp).connect(lp).connect(g).connect(dest);
+  src.start(when);
 }
 
 /**
- * Toca uma rajada realista da agulha do HD mecanico buscando trilhas ("trrrk-tik-tik").
+ * Leitura discreta do HD: se existir `/sounds/hdd.*`, toca o arquivo real;
+ * caso contrario, faz um murmúrio seco super sutil (mais baixo que a ventoinha).
  */
-export function playMechanicalHddBurst(
-  pattern: "short" | "chatter" | "sweep" = "chatter"
-): void {
+export function playMechanicalHddBurst(): void {
   const prefs = useSoundStore.getState();
   if (prefs.muted || prefs.volume <= 0) return;
   const ctx = getSharedContext();
-  if (!ctx) return;
+  if (!ctx || ctx.state !== "running") return;
+
+  const customHdd = decodedCache.get("hdd");
+  if (customHdd) {
+    const g = ctx.createGain();
+    g.gain.value = prefs.volume * 0.16;
+    g.connect(ctx.destination);
+    const src = ctx.createBufferSource();
+    src.buffer = customHdd;
+    src.connect(g);
+    src.onended = () => g.disconnect();
+    src.start();
+    return;
+  }
 
   const master = ctx.createGain();
-  master.gain.value = prefs.volume * 0.24;
+  master.gain.value = prefs.volume * 0.032;
   master.connect(ctx.destination);
 
   let cursor = ctx.currentTime + 0.01;
-
-  if (pattern === "short") {
-    const steps = 2 + Math.floor(Math.random() * 3);
-    for (let i = 0; i < steps; i += 1) {
-      scheduleSingleHddHeadStep(ctx, master, cursor, 0.7 + Math.random() * 0.35);
-      cursor += 0.028 + Math.random() * 0.055;
-    }
-    return;
+  const steps = 3 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < steps; i += 1) {
+    scheduleSubtleHddGrain(ctx, master, cursor, 0.75 + Math.random() * 0.25);
+    cursor += 0.024 + Math.random() * 0.038;
   }
 
-  if (pattern === "sweep") {
-    // Varredura rapida continua ("grrrrrk... tik-tik")
-    const sweepSteps = 8 + Math.floor(Math.random() * 7);
-    for (let i = 0; i < sweepSteps; i += 1) {
-      scheduleSingleHddHeadStep(ctx, master, cursor, 0.65 + Math.random() * 0.35);
-      cursor += 0.015 + Math.random() * 0.018;
-    }
-    cursor += 0.07 + Math.random() * 0.09;
-    for (let i = 0; i < 2; i += 1) {
-      scheduleSingleHddHeadStep(ctx, master, cursor, 0.85);
-      cursor += 0.036 + Math.random() * 0.04;
-    }
-    return;
-  }
-
-  // Padrao "chatter": duas pequenas rajadas irregulares de leitura/paginacao
-  const firstCluster = 4 + Math.floor(Math.random() * 5);
-  for (let i = 0; i < firstCluster; i += 1) {
-    scheduleSingleHddHeadStep(ctx, master, cursor, 0.72 + Math.random() * 0.35);
-    cursor += 0.018 + Math.random() * 0.034;
-  }
-  cursor += 0.08 + Math.random() * 0.14;
-  const secondCluster = 2 + Math.floor(Math.random() * 5);
-  for (let i = 0; i < secondCluster; i += 1) {
-    scheduleSingleHddHeadStep(ctx, master, cursor, 0.65 + Math.random() * 0.38);
-    cursor += 0.022 + Math.random() * 0.045;
-  }
+  const cleanupMs = Math.ceil((cursor - ctx.currentTime + 0.08) * 1000);
+  window.setTimeout(() => {
+    master.disconnect();
+  }, cleanupMs);
 }
 
 /**
- * Agenda atividade ocasional e organica do HD mecanico enquanto o usuario usa o OgOS XP.
+ * Agenda atividade rara e muito sutil do HD (a cada 20-40s), sem sustos ou bipes.
  */
 export function startMechanicalHddActivity(): () => void {
   let stopped = false;
@@ -912,14 +935,11 @@ export function startMechanicalHddActivity(): () => void {
   const scheduleNext = (initial = false) => {
     if (stopped) return;
     const waitMs = initial
-      ? 2800 + Math.random() * 4200
-      : 5500 + Math.random() * 10500;
+      ? 12000 + Math.random() * 12000
+      : 20000 + Math.random() * 20000;
     timer = window.setTimeout(() => {
       if (stopped) return;
-      const roll = Math.random();
-      const pattern =
-        roll < 0.34 ? "short" : roll < 0.74 ? "chatter" : "sweep";
-      playMechanicalHddBurst(pattern);
+      playMechanicalHddBurst();
       scheduleNext(false);
     }, waitMs);
   };

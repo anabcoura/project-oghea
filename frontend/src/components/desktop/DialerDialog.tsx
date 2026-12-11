@@ -210,7 +210,7 @@ export function DialerDialog() {
                   checked={!muted}
                   onChange={(event) => setMuted(!event.target.checked)}
                 />
-                Som do modem
+                Sons do modem e do AIM
               </label>
               <input
                 type="range"
@@ -218,7 +218,7 @@ export function DialerDialog() {
                 max="100"
                 step="1"
                 value={Math.round(volume * 100)}
-                aria-label="Volume do som"
+                aria-label="Volume geral"
                 disabled={muted}
                 onChange={(event) =>
                   setVolume(Number(event.target.value) / 100)

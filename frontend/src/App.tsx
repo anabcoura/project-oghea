@@ -15,6 +15,7 @@ import {
 } from "./components/desktop/DesktopContextMenu";
 import { WallpaperProperties } from "./components/desktop/WallpaperProperties";
 import { DialerDialog } from "./components/desktop/DialerDialog";
+import { AimSoundEffects } from "./components/desktop/AimSoundEffects";
 import { useConnectionStore } from "./stores/useConnectionStore";
 import type { AppWindowId } from "./stores/useWindowStore";
 import { AolMessenger } from "./apps/aol-messenger/AolMessenger";
@@ -689,6 +690,9 @@ function App() {
 
       {/* 7. Discador teatral: bloqueia apps de internet até conectar */}
       {dialerOpen && <DialerDialog />}
+
+      {/* Sons clássicos do AIM (mensagem, envio, entrada/saída e warn) */}
+      <AimSoundEffects />
 
       {/* 8. Menu de contexto da Área de Trabalho (botão direito) */}
       {ctxMenu && (

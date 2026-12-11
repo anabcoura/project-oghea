@@ -1,0 +1,72 @@
+/* Controle de volume global da bandeja do Windows XP */
+.xp-volume-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+}
+
+.xp-volume-button {
+  position: relative;
+}
+
+.xp-volume-button.muted::after {
+  content: "";
+  position: absolute;
+  width: 17px;
+  height: 2px;
+  background: #ff5a5a;
+  transform: rotate(-45deg);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.xp-volume-popover {
+  position: absolute;
+  right: -4px;
+  bottom: 27px;
+  width: 214px;
+  z-index: 10001;
+  box-shadow: 3px 5px 12px rgba(0, 0, 0, 0.55);
+}
+
+.xp-volume-body {
+  display: grid;
+  gap: 7px;
+  padding-top: 8px;
+}
+
+.xp-volume-readout {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #133a73;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.xp-volume-slider {
+  width: 100%;
+  margin: 0;
+}
+
+.xp-volume-mute {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.xp-volume-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: #555555;
+  font-size: 10px;
+}
+
+.xp-volume-footer button {
+  min-width: 52px;
+  padding: 2px 6px;
+}

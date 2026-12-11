@@ -7,7 +7,7 @@ import { useAolStore } from "../../stores/useAolStore";
 import { type AppWindowId, useWindowStore } from "../../stores/useWindowStore";
 import { FEATURES } from "../../config/features";
 import { useConnectionStore } from "../../stores/useConnectionStore";
-import { useSoundStore } from "../../stores/useSoundStore";
+import { VolumeControl } from "./VolumeControl";
 import { XpIcon } from "./XpIcons";
 import { XpSelect } from "../common/XpSelect";
 
@@ -28,9 +28,6 @@ export function Taskbar() {
 
   const connectionStatus = useConnectionStore((state) => state.status);
   const openDialer = useConnectionStore((state) => state.openDialer);
-  const muted = useSoundStore((state) => state.muted);
-  const volume = useSoundStore((state) => state.volume);
-  const toggleMuted = useSoundStore((state) => state.toggleMuted);
 
   const windows = useWindowStore((state) => state.windows);
   const activeWindowId = useWindowStore((state) => state.activeWindowId);
@@ -244,14 +241,7 @@ export function Taskbar() {
               />
             </div>
           )}
-          <button
-            type="button"
-            className="xp-tray-button xp-tray-sound"
-            title={`Som ${muted ? "desativado" : `em ${Math.round(volume * 100)}%`} (clique para ${muted ? "ativar" : "silenciar"})`}
-            onClick={toggleMuted}
-          >
-            <XpIcon name="sound-tray" size={15} />
-          </button>
+          <VolumeControl />
           <button
             type="button"
             className={`xp-tray-button xp-tray-connection ${connectionStatus}`}

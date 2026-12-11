@@ -34,7 +34,7 @@ jobs:
           file: ./frontend/Dockerfile
           push: true
           build-args: |
-            VITE_API_URL=https://api.oghea.fntsma.com.br
+            VITE_API_URL=https://oghea.fntsma.com.br
           tags: |
             ghcr.io/anabcoura/oghea-web:latest
             ghcr.io/anabcoura/oghea-web:${{ github.sha }}

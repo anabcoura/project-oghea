@@ -14,6 +14,8 @@ import {
   type IconSortMode,
 } from "./components/desktop/DesktopContextMenu";
 import { WallpaperProperties } from "./components/desktop/WallpaperProperties";
+import { DialerDialog } from "./components/desktop/DialerDialog";
+import { useConnectionStore } from "./stores/useConnectionStore";
 import type { AppWindowId } from "./stores/useWindowStore";
 import { AolMessenger } from "./apps/aol-messenger/AolMessenger";
 import "./components/desktop/Desktop.css";
@@ -111,12 +113,17 @@ function App() {
   const initAuth = useSessionStore((state) => state.initAuth);
   const syncActingAs = useSessionStore((state) => state.syncActingAs);
   const openWindow = useWindowStore((state) => state.openWindow);
+  const closeWindow = useWindowStore((state) => state.closeWindow);
 
   const contacts = useAolStore((state) => state.contacts);
   const syncFromBackend = useAolStore((state) => state.syncFromBackend);
   const connectWebSocket = useAolStore((state) => state.connectWebSocket);
 
   const [masterTab, setMasterTab] = useState<"fichas" | "social" | "banco" | "ia">("ia");
+
+  const connectionStatus = useConnectionStore((state) => state.status);
+  const dialerOpen = useConnectionStore((state) => state.dialerOpen);
+  const connectionLoginUserId = useRef<string | null>(null);
 
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -215,6 +222,28 @@ function App() {
       connectWebSocket();
     }
   }, [user, backendAvailable, syncFromBackend, connectWebSocket]);
+
+  useEffect(() => {
+    if (!userId) {
+      connectionLoginUserId.current = null;
+      return;
+    }
+    if (connectionLoginUserId.current === userId) return;
+    connectionLoginUserId.current = userId;
+
+    const connection = useConnectionStore.getState();
+    connection.resetForLogin();
+    if (connection.autoConnect) {
+      connection.startDialing();
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (connectionStatus !== "disconnected") return;
+    closeWindow("social");
+    closeWindow("aol");
+    closeWindow("bank");
+  }, [connectionStatus, closeWindow]);
 
   useEffect(() => {
     if (user?.role !== "master") return;
@@ -658,7 +687,10 @@ function App() {
       {/* 6. Barra de Tarefas Inferior do Windows XP Luna */}
       <Taskbar />
 
-      {/* 7. Menu de contexto da Área de Trabalho (botão direito) */}
+      {/* 7. Discador teatral: bloqueia apps de internet até conectar */}
+      {dialerOpen && <DialerDialog />}
+
+      {/* 8. Menu de contexto da Área de Trabalho (botão direito) */}
       {ctxMenu && (
         <DesktopContextMenu
           x={ctxMenu.x}

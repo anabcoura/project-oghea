@@ -6,6 +6,8 @@ import {
 import { useAolStore } from "../../stores/useAolStore";
 import { type AppWindowId, useWindowStore } from "../../stores/useWindowStore";
 import { FEATURES } from "../../config/features";
+import { useConnectionStore } from "../../stores/useConnectionStore";
+import { useSoundStore } from "../../stores/useSoundStore";
 import { XpIcon } from "./XpIcons";
 import { XpSelect } from "../common/XpSelect";
 
@@ -23,6 +25,12 @@ export function Taskbar() {
   const logoff = useSessionStore((state) => state.logoff);
   const switchPersona = useSessionStore((state) => state.switchPersona);
   const contacts = useAolStore((state) => state.contacts);
+
+  const connectionStatus = useConnectionStore((state) => state.status);
+  const openDialer = useConnectionStore((state) => state.openDialer);
+  const muted = useSoundStore((state) => state.muted);
+  const volume = useSoundStore((state) => state.volume);
+  const toggleMuted = useSoundStore((state) => state.toggleMuted);
 
   const windows = useWindowStore((state) => state.windows);
   const activeWindowId = useWindowStore((state) => state.activeWindowId);
@@ -176,6 +184,14 @@ export function Taskbar() {
                 <p>Conta: {currentUser.name}</p>
                 {currentUser.role === "master" && <p>NPC Ativo: {actingAs?.name}</p>}
                 <p>Modo: {currentUser.role === "master" ? "Mestre (Admin)" : "Jogador"}</p>
+                <p>
+                  Conexão:{" "}
+                  {connectionStatus === "connected"
+                    ? "OgheaNet 56.0 Kbps"
+                    : connectionStatus === "dialing"
+                      ? "Discando..."
+                      : "Desconectada"}
+                </p>
               </div>
             </div>
           </div>
@@ -228,12 +244,35 @@ export function Taskbar() {
               />
             </div>
           )}
-          <span className="xp-tray-icon" title="Volume">
+          <button
+            type="button"
+            className="xp-tray-button xp-tray-sound"
+            title={`Som ${muted ? "desativado" : `em ${Math.round(volume * 100)}%`} (clique para ${muted ? "ativar" : "silenciar"})`}
+            onClick={toggleMuted}
+          >
             <XpIcon name="sound-tray" size={15} />
-          </span>
-          <span className="xp-tray-icon" title="Conexão Local Ativa (100 Mbps)">
+          </button>
+          <button
+            type="button"
+            className={`xp-tray-button xp-tray-connection ${connectionStatus}`}
+            title={
+              connectionStatus === "connected"
+                ? "OgheaNet conectada a 56.000 bps — clique para abrir o discador"
+                : connectionStatus === "dialing"
+                  ? "Discando para OgheaNet..."
+                  : "Internet desconectada — clique para abrir o discador"
+            }
+            onClick={openDialer}
+          >
             <XpIcon name="network-tray" size={15} />
-          </span>
+            <span>
+              {connectionStatus === "connected"
+                ? "56.0 Kbps"
+                : connectionStatus === "dialing"
+                  ? "Discando..."
+                  : "Desconectado"}
+            </span>
+          </button>
           <span className="xp-tray-clock" title={clockTitle}>{clockText}</span>
         </div>
       </footer>

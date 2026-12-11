@@ -350,6 +350,41 @@
   height: 18px;
 }
 
+.xp-tray-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  min-width: 0 !important;
+  padding: 0 3px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.xp-tray-button:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+}
+
+.xp-tray-connection span {
+  white-space: nowrap;
+}
+
+.xp-tray-connection.connected {
+  color: #d6ffdc !important;
+}
+
+.xp-tray-connection.dialing {
+  color: #ffedb0 !important;
+}
+
+.xp-tray-sound {
+  padding: 0 2px !important;
+}
+
 /* ==========================================================================
    Menu Iniciar Fiel ao Windows XP Luna
    ========================================================================== */

@@ -1,0 +1,186 @@
+/* Discador teatral da OgheaNet */
+.xp-dialer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 16000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.xp-dialer-dialog {
+  width: 440px;
+  max-width: calc(100vw - 24px);
+  box-shadow: 3px 5px 16px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+
+.xp-dialer-body {
+  padding-top: 8px;
+}
+
+.xp-dialer-net {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.xp-dialer-net > img {
+  width: 42px;
+  height: 42px;
+  image-rendering: pixelated;
+}
+
+.xp-dialer-net strong {
+  display: block;
+  font-size: 15px;
+  color: #133a73;
+}
+
+.xp-dialer-net span {
+  color: #444444;
+  font-size: 11px;
+}
+
+.xp-modem {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 9px;
+  background: linear-gradient(#3c3c3c, #111111);
+  border: 1px solid #000000;
+  border-radius: 3px;
+  box-shadow: inset 0 1px 0 #777777;
+}
+
+.xp-modem-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2b2b2b;
+  box-shadow: inset 0 1px 1px #000000;
+}
+
+.xp-modem-led.power.on {
+  background: #56f06a;
+  box-shadow: 0 0 5px #56f06a;
+}
+
+.xp-modem-led.line.on {
+  background: #6ed0ff;
+  box-shadow: 0 0 5px #6ed0ff;
+}
+
+.xp-modem-led.data.on {
+  background: #ffd34d;
+  box-shadow: 0 0 5px #ffd34d;
+}
+
+.xp-modem-led.blink {
+  animation: xp-modem-blink 0.55s steps(2, end) infinite;
+}
+
+.xp-modem-led.fast {
+  animation-duration: 0.22s;
+}
+
+@keyframes xp-modem-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.xp-dialer-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 3px;
+  font-size: 11px;
+}
+
+.xp-dialer-status strong {
+  color: #133a73;
+  text-align: right;
+}
+
+.xp-dialer-body progress {
+  display: block;
+  width: 100%;
+}
+
+.xp-dialer-fields {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  background: #f1efe2;
+  border: 1px solid #aca899;
+  font-size: 11px;
+}
+
+.xp-dialer-fields div {
+  display: flex;
+  gap: 6px;
+}
+
+.xp-dialer-fields span {
+  width: 58px;
+  color: #444444;
+}
+
+.xp-dialer-fields strong {
+  font-weight: normal;
+}
+
+.xp-dialer-hint {
+  margin: 7px 0 0;
+  color: #7a4b00;
+  font-size: 11px;
+}
+
+.xp-dialer-success {
+  margin: 7px 0 0;
+  color: #0a5c2a;
+  font-size: 11px;
+}
+
+.xp-dialer-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.xp-dialer-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.xp-dialer-sound {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.xp-dialer-sound input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+}
+
+.xp-dialer-sound > span {
+  width: 34px;
+  text-align: right;
+}
+
+.xp-dialer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 11px;
+}

@@ -1,7 +1,10 @@
 import { create } from "zustand";
 import { type XpIconName } from "../components/desktop/XpIcons";
+import { useConnectionStore } from "./useConnectionStore";
 
 export type AppWindowId = "social" | "bank" | "aol" | "master";
+
+const INTERNET_APP_IDS: AppWindowId[] = ["social", "bank", "aol"];
 
 export interface WindowState {
   id: AppWindowId;
@@ -86,7 +89,14 @@ export const useWindowStore = create<WindowStoreState>((set) => ({
   activeWindowId: null,
   topZIndex: 20,
 
-  openWindow: (id) =>
+  openWindow: (id) => {
+    if (
+      INTERNET_APP_IDS.includes(id) &&
+      useConnectionStore.getState().status !== "connected"
+    ) {
+      useConnectionStore.getState().openDialer();
+      return;
+    }
     set((state) => {
       const nextZ = state.topZIndex + 1;
       return {
@@ -102,7 +112,8 @@ export const useWindowStore = create<WindowStoreState>((set) => ({
           },
         },
       };
-    }),
+    });
+  },
 
   closeWindow: (id) =>
     set((state) => ({

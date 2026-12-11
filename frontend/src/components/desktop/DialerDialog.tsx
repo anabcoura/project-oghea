@@ -4,6 +4,7 @@ import { useSessionStore } from "../../stores/useSessionStore";
 import { useSoundStore } from "../../stores/useSoundStore";
 import {
   playModemHandshake,
+  preloadModemSound,
   type ModemSoundHandle,
 } from "../../utils/modemSound";
 import "./DialerDialog.css";
@@ -23,12 +24,14 @@ export function DialerDialog() {
 
   const muted = useSoundStore((state) => state.muted);
   const volume = useSoundStore((state) => state.volume);
-  const setMuted = useSoundStore((state) => state.setMuted);
-  const setVolume = useSoundStore((state) => state.setVolume);
 
   const [progress, setProgress] = useState(0);
   const [justConnected, setJustConnected] = useState(false);
   const soundRef = useRef<ModemSoundHandle | null>(null);
+
+  useEffect(() => {
+    void preloadModemSound();
+  }, []);
 
   useEffect(() => {
     if (status !== "dialing") return;
@@ -203,29 +206,6 @@ export function DialerDialog() {
               />
               Conectar automaticamente ao entrar
             </label>
-            <div className="xp-dialer-sound">
-              <label className="xp-dialer-check">
-                <input
-                  type="checkbox"
-                  checked={!muted}
-                  onChange={(event) => setMuted(!event.target.checked)}
-                />
-                Sons do modem e do AIM
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                value={Math.round(volume * 100)}
-                aria-label="Volume geral"
-                disabled={muted}
-                onChange={(event) =>
-                  setVolume(Number(event.target.value) / 100)
-                }
-              />
-              <span>{Math.round(volume * 100)}%</span>
-            </div>
           </div>
 
           <div className="xp-dialer-actions">

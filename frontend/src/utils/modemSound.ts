@@ -1,5 +1,17 @@
 const MAX_MASTER_GAIN = 0.3;
 
+const MODEM_SOUND_CANDIDATES = [
+  "/sounds/dialup.wav",
+  "/sounds/dialup.mp3",
+  "/sounds/dialup.ogg",
+  "/sounds/modem.wav",
+  "/sounds/modem.mp3",
+  "/sounds/modem.ogg",
+] as const;
+
+let cachedBuffer: AudioBuffer | null = null;
+let loadingPromise: Promise<AudioBuffer | null> | null = null;
+
 function clampVolume(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
@@ -14,23 +26,53 @@ interface ToneOptions {
   level?: number;
 }
 
-/**
- * Synthesizes a compact 56k dial-up handshake with the Web Audio API.
- * No audio files are downloaded; volume is applied live on the master gain.
- */
-export function playModemHandshake(volume: number): ModemSoundHandle {
-  const AudioContextClass = window.AudioContext;
-  if (!AudioContextClass) {
-    return { stop: () => undefined, setVolume: () => undefined };
+async function loadModemBuffer(
+  context: AudioContext
+): Promise<AudioBuffer | null> {
+  if (cachedBuffer) return cachedBuffer;
+  if (loadingPromise) return loadingPromise;
+
+  loadingPromise = (async () => {
+    for (const url of MODEM_SOUND_CANDIDATES) {
+      try {
+        const response = await fetch(url, { cache: "no-cache" });
+        if (!response.ok) continue;
+        const data = await response.arrayBuffer();
+        const decoded = await context.decodeAudioData(data);
+        cachedBuffer = decoded;
+        return decoded;
+      } catch {
+        // Arquivo ausente ou invalido: tenta o proximo candidato.
+      }
+    }
+    return null;
+  })();
+
+  try {
+    return await loadingPromise;
+  } finally {
+    loadingPromise = null;
   }
+}
 
+/** Pre-carrega o audio original de internet discada em `public/sounds/`. */
+export async function preloadModemSound(): Promise<void> {
+  if (typeof window === "undefined" || cachedBuffer) return;
+  const AudioContextClass = window.AudioContext;
+  if (!AudioContextClass) return;
   const context = new AudioContextClass();
-  const master = context.createGain();
-  master.gain.value = clampVolume(volume) * MAX_MASTER_GAIN;
-  master.connect(context.destination);
+  try {
+    await loadModemBuffer(context);
+  } finally {
+    void context.close().catch(() => undefined);
+  }
+}
 
+function playSynthFallback(
+  context: AudioContext,
+  master: GainNode
+): void {
   const start = context.currentTime + 0.05;
-  let closed = false;
 
   const tone = (
     frequency: number,
@@ -123,12 +165,57 @@ export function playModemHandshake(volume: number): ModemSoundHandle {
   tone(1200, 4.5, 0.12, { level: 0.26 });
   tone(1800, 4.65, 0.12, { level: 0.26 });
   tone(2400, 4.8, 0.16, { level: 0.22 });
+}
+
+/**
+ * Reproduz o som original de internet discada (`public/sounds/dialup.*` ou
+ * `modem.*`). Enquanto o arquivo nao existir, usa sintese 56k de emergencia.
+ */
+export function playModemHandshake(volume: number): ModemSoundHandle {
+  const AudioContextClass = window.AudioContext;
+  if (!AudioContextClass) {
+    return { stop: () => undefined, setVolume: () => undefined };
+  }
+
+  const context = new AudioContextClass();
+  const master = context.createGain();
+  master.gain.value = clampVolume(volume) * MAX_MASTER_GAIN;
+  master.connect(context.destination);
+
+  let closed = false;
+  let bufferSource: AudioBufferSourceNode | null = null;
+
+  const startBuffer = (buffer: AudioBuffer) => {
+    if (closed) return;
+    bufferSource = context.createBufferSource();
+    bufferSource.buffer = buffer;
+    bufferSource.connect(master);
+    bufferSource.start();
+  };
 
   void context.resume().catch(() => undefined);
+
+  if (cachedBuffer) {
+    startBuffer(cachedBuffer);
+  } else {
+    void loadModemBuffer(context).then((buffer) => {
+      if (closed) return;
+      if (buffer) {
+        startBuffer(buffer);
+      } else {
+        playSynthFallback(context, master);
+      }
+    });
+  }
 
   const stop = () => {
     if (closed) return;
     closed = true;
+    try {
+      bufferSource?.stop();
+    } catch {
+      // Ignora se ja parou
+    }
     try {
       master.gain.cancelScheduledValues(context.currentTime);
       master.gain.setTargetAtTime(0, context.currentTime, 0.02);

@@ -34,6 +34,28 @@ const AMBIENT_CANDIDATES = [
   "/sounds/ambient.wav",
 ] as const;
 
+const KEYBOARD_CANDIDATES = [
+  "/sounds/keyboard-typing-sound-effect.mp3",
+  "/sounds/keyboard.mp3",
+  "/sounds/keyboard.wav",
+  "/sounds/keyboard.ogg",
+] as const;
+
+interface KeystrokeSlice {
+  startSec: number;
+  durationSec: number;
+  peak: number;
+}
+
+interface ParsedKeyboardBank {
+  buffer: AudioBuffer;
+  regular: KeystrokeSlice[];
+  heavy: KeystrokeSlice[];
+}
+
+let parsedKeyboardBank: ParsedKeyboardBank | null = null;
+let keyboardSliceCursor = 0;
+
 let sharedCtx: AudioContext | null = null;
 const rawBytesCache = new Map<string, ArrayBuffer | null>();
 const rawInflightCache = new Map<string, Promise<ArrayBuffer | null>>();
@@ -47,6 +69,7 @@ function getSharedContext(): AudioContext | null {
   if (!sharedCtx || sharedCtx.state === "closed") {
     sharedCtx = new AudioContextClass();
     decodedCache.clear();
+    parsedKeyboardBank = null;
   }
   void sharedCtx.resume().catch(() => undefined);
   return sharedCtx;
@@ -126,12 +149,132 @@ async function loadFirstAvailable(
   }
 }
 
+/**
+ * Extrai automaticamente cada batida individual de tecla de dentro do arquivo
+ * `/sounds/keyboard-typing-sound-effect.mp3` para tocar 1 tecla real por keydown.
+ */
+function extractKeystrokeBank(buffer: AudioBuffer): ParsedKeyboardBank | null {
+  const sr = buffer.sampleRate;
+  const ch0 = buffer.getChannelData(0);
+  const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
+  const totalSamples = buffer.length;
+  if (totalSamples < sr * 0.08) return null;
+
+  const blockSize = Math.max(1, Math.floor(sr * 0.0025)); // janelas de 2.5ms
+  const numBlocks = Math.floor(totalSamples / blockSize);
+  const env = new Float32Array(numBlocks);
+  let globalMax = 0;
+
+  for (let b = 0; b < numBlocks; b += 1) {
+    const start = b * blockSize;
+    const end = Math.min(totalSamples, start + blockSize);
+    let peak = 0;
+    for (let i = start; i < end; i += 1) {
+      const s = ch1
+        ? Math.abs(ch0[i] + ch1[i]) * 0.5
+        : Math.abs(ch0[i]);
+      if (s > peak) peak = s;
+    }
+    env[b] = peak;
+    if (peak > globalMax) globalMax = peak;
+  }
+
+  if (globalMax < 0.005) return null;
+
+  // Estima ruido de fundo usando percentil ~25% e filtra apenas batidas cheias (ignora soltura fraca do dedo)
+  const sorted = Array.from(env).sort((a, b) => a - b);
+  const noiseFloor = sorted[Math.floor(sorted.length * 0.25)] ?? 0;
+  const onsetThreshold = Math.max(noiseFloor * 4.0, globalMax * 0.25);
+
+  const minGapBlocks = Math.max(20, Math.floor(0.115 / 0.0025)); // min 115ms entre teclas distintas
+  const rawOnsets: { block: number; peak: number }[] = [];
+  let lastOnsetBlock = -minGapBlocks;
+
+  for (let b = 3; b < numBlocks - 16; b += 1) {
+    if (b - lastOnsetBlock < minGapBlocks) continue;
+    const cur = env[b];
+    if (cur < onsetThreshold) continue;
+
+    const pre = Math.min(env[b - 1], env[b - 2], env[b - 3]);
+    if (cur < pre * 1.6) continue;
+
+    let localPeak = cur;
+    const lookAhead = Math.min(numBlocks - 1, b + 12);
+    for (let j = b + 1; j <= lookAhead; j += 1) {
+      if (env[j] > localPeak) localPeak = env[j];
+    }
+
+    rawOnsets.push({ block: b, peak: localPeak });
+    lastOnsetBlock = b;
+  }
+
+  if (rawOnsets.length === 0) {
+    return {
+      buffer,
+      regular: [{ startSec: 0, durationSec: Math.min(0.12, buffer.duration), peak: globalMax }],
+      heavy: [{ startSec: 0, durationSec: Math.min(0.14, buffer.duration), peak: globalMax }],
+    };
+  }
+
+  const slices: KeystrokeSlice[] = [];
+  for (let i = 0; i < rawOnsets.length; i += 1) {
+    const onset = rawOnsets[i];
+    const nextOnset = rawOnsets[i + 1];
+    // Recua 5ms antes do transiente para preservar 100% do ataque original da tecla
+    const startSec = Math.max(0, (onset.block - 2) * 0.0025);
+    const maxAllowedEnd = nextOnset
+      ? (nextOnset.block - 2) * 0.0025 - 0.006
+      : buffer.duration;
+    const availableGap = maxAllowedEnd - startSec;
+    if (availableGap < 0.07 && rawOnsets.length > 3) {
+      continue;
+    }
+    if (availableGap <= 0.03) {
+      continue;
+    }
+
+    const durationSec = Math.min(0.135, availableGap);
+    slices.push({
+      startSec,
+      durationSec,
+      peak: onset.peak,
+    });
+  }
+
+  const usable =
+    slices.length > 0
+      ? slices
+      : [
+          {
+            startSec: Math.max(0, (rawOnsets[0].block - 2) * 0.0025),
+            durationSec: Math.min(0.12, buffer.duration),
+            peak: rawOnsets[0].peak,
+          },
+        ];
+
+  const byStrength = [...usable].sort((a, b) => b.peak - a.peak);
+  const heavyCount = Math.max(1, Math.min(5, Math.ceil(byStrength.length * 0.25)));
+  const heavy = byStrength.slice(0, heavyCount);
+  const regular = usable.length > 2 ? usable : byStrength;
+
+  return { buffer, regular, heavy };
+}
+
+async function ensureKeyboardBank(ctx: AudioContext): Promise<ParsedKeyboardBank | null> {
+  if (parsedKeyboardBank) return parsedKeyboardBank;
+  const buf = await loadFirstAvailable("keyboard", KEYBOARD_CANDIDATES, ctx);
+  if (!buf) return null;
+  parsedKeyboardBank = extractKeystrokeBank(buf);
+  return parsedKeyboardBank;
+}
+
 export async function prefetchPcSoundBytes(): Promise<void> {
   await Promise.all([
     fetchFirstRawBytes("power", POWER_CANDIDATES),
     fetchFirstRawBytes("startup", STARTUP_CANDIDATES),
     fetchFirstRawBytes("shutdown", SHUTDOWN_CANDIDATES),
     fetchFirstRawBytes("ambient", AMBIENT_CANDIDATES),
+    fetchFirstRawBytes("keyboard", KEYBOARD_CANDIDATES),
   ]);
 }
 
@@ -143,6 +286,7 @@ export async function preloadPcSounds(): Promise<void> {
     loadFirstAvailable("startup", STARTUP_CANDIDATES, ctx),
     loadFirstAvailable("shutdown", SHUTDOWN_CANDIDATES, ctx),
     loadFirstAvailable("ambient", AMBIENT_CANDIDATES, ctx),
+    ensureKeyboardBank(ctx),
   ]);
 }
 
@@ -482,17 +626,74 @@ export function playSubtleMouseClick(isUp = false): void {
   src.start(now);
 }
 
+function playRecordedKeystrokeSlice(
+  ctx: AudioContext,
+  bank: ParsedKeyboardBank,
+  key: string,
+  volume: number
+): void {
+  const isSpace = key === " ";
+  const isBigKey = isSpace || key === "Enter" || key === "Backspace";
+  const pool = isBigKey ? bank.heavy : bank.regular;
+  if (pool.length === 0) return;
+
+  // Avanca o cursor com salto aleatorio para nunca repetir o mesmo slice seguido
+  const step = 1 + Math.floor(Math.random() * Math.max(1, Math.min(3, pool.length - 1)));
+  keyboardSliceCursor = (keyboardSliceCursor + step) % pool.length;
+  const slice = pool[keyboardSliceCursor];
+
+  const now = ctx.currentTime;
+  const rate = isSpace
+    ? 0.89 + Math.random() * 0.05
+    : isBigKey
+      ? 0.93 + Math.random() * 0.06
+      : 0.96 + Math.random() * 0.08;
+
+  const playDur = slice.durationSec / rate;
+  const norm = Math.min(2.1, 0.65 / Math.max(0.18, slice.peak));
+  const targetGain = volume * 0.44 * norm * (0.9 + Math.random() * 0.18);
+
+  const src = ctx.createBufferSource();
+  src.buffer = bank.buffer;
+  src.playbackRate.value = rate;
+
+  const g = ctx.createGain();
+  const fadeOutStart = Math.max(0.012, playDur - 0.018);
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(targetGain, now + 0.0018);
+  g.gain.setValueAtTime(targetGain, now + fadeOutStart);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + playDur);
+
+  src.connect(g).connect(ctx.destination);
+  src.start(now, slice.startSec, slice.durationSec + 0.01);
+  src.stop(now + playDur + 0.005);
+}
+
 /**
- * Teclado de membrana (rubber-dome ABS anos 2000):
- * - Impacto abafado na cupula de borracha ("thock/mush" grave-medio, sem clique agudo metalico)
- * - Ressonancia oca da carcaça plastica ABS com corte lowpass ~1050Hz
- * - Barra de espaco / Enter com batida plastica oca e leve vibracao do estabilizador
+ * Som de teclado: usa diretamente os slices reais extraidos de
+ * `/sounds/keyboard-typing-sound-effect.mp3` (ou sintese de membrana como fallback).
  */
 export function playSubtleKeyPress(key: string): void {
   const prefs = useSoundStore.getState();
   if (prefs.muted || prefs.volume <= 0) return;
   const ctx = getSharedContext();
   if (!ctx) return;
+
+  if (parsedKeyboardBank) {
+    playRecordedKeystrokeSlice(ctx, parsedKeyboardBank, key, prefs.volume);
+    return;
+  }
+
+  if (!decodedCache.has("keyboard")) {
+    void ensureKeyboardBank(ctx).then((bank) => {
+      if (bank) {
+        playRecordedKeystrokeSlice(ctx, bank, key, prefs.volume);
+      }
+    });
+    if (rawBytesCache.get("keyboard")) {
+      return;
+    }
+  }
 
   const now = ctx.currentTime;
   const isSpace = key === " ";
@@ -568,6 +769,10 @@ export function playSubtleKeyPress(key: string): void {
  * Retorno suave da tecla plastica subindo de volta na membrana (keyup).
  */
 export function playSubtleKeyRelease(key: string): void {
+  // Se o banco real de teclado (keyboard-typing-sound-effect.mp3) esta ativo,
+  // cada slice gravado ja inclui a acustica completa da tecla.
+  if (parsedKeyboardBank || rawBytesCache.get("keyboard")) return;
+
   const prefs = useSoundStore.getState();
   if (prefs.muted || prefs.volume <= 0) return;
   const ctx = getSharedContext();
@@ -599,7 +804,7 @@ export function playSubtleKeyRelease(key: string): void {
 
 /**
  * Sintetiza um movimento individual do braco/agulha magnetica (voice-coil actuator)
- * de um HD IDE 7200 RPM antigo dentro da baia metalica do gabinete.
+ * de um HD IDE 7200 RPM abafado dentro do gabinete metalico (sem agudos de "clique de mouse").
  */
 function scheduleSingleHddHeadStep(
   ctx: AudioContext,
@@ -607,50 +812,39 @@ function scheduleSingleHddHeadStep(
   when: number,
   intensity = 1
 ): void {
-  // 1. Batida mecanica grave-media do atuador parando na trilha (actuator stop thud)
+  // 1. Pulso eletromagnetico grave-medio do braco atuador buscando cilindro (~135-220Hz -> 78Hz)
   const coil = ctx.createOscillator();
   coil.type = "triangle";
-  const baseFreq = 165 + Math.random() * 75;
+  const baseFreq = 140 + Math.random() * 68;
   coil.frequency.setValueAtTime(baseFreq, when);
-  coil.frequency.exponentialRampToValueAtTime(82 + Math.random() * 25, when + 0.016);
+  coil.frequency.exponentialRampToValueAtTime(76 + Math.random() * 20, when + 0.019);
+  const coilLp = ctx.createBiquadFilter();
+  coilLp.type = "lowpass";
+  coilLp.frequency.value = 520;
   const coilGain = ctx.createGain();
   coilGain.gain.setValueAtTime(0.0001, when);
-  coilGain.gain.exponentialRampToValueAtTime(0.42 * intensity, when + 0.0016);
-  coilGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.018);
-  coil.connect(coilGain).connect(dest);
+  coilGain.gain.exponentialRampToValueAtTime(0.55 * intensity, when + 0.0022);
+  coilGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.021);
+  coil.connect(coilLp).connect(coilGain).connect(dest);
   coil.start(when);
-  coil.stop(when + 0.021);
+  coil.stop(when + 0.025);
 
-  // 2. Ressonancia metalica oca da carcaça de aluminio do HD ("cluck/grrk" ~620-960Hz)
+  // 2. Ressonancia mecanica abafada da carcaça do HD na baia ("grrrk/trrrk" ~360-680Hz, corte <880Hz)
   const bodySrc = ctx.createBufferSource();
-  bodySrc.buffer = createBrownNoise(ctx, 0.018);
+  bodySrc.buffer = createBrownNoise(ctx, 0.022);
   const bodyBp = ctx.createBiquadFilter();
   bodyBp.type = "bandpass";
-  bodyBp.frequency.value = 620 + Math.random() * 340;
-  bodyBp.Q.value = 3.1;
+  bodyBp.frequency.value = 380 + Math.random() * 290;
+  bodyBp.Q.value = 2.8;
+  const caseLp = ctx.createBiquadFilter();
+  caseLp.type = "lowpass";
+  caseLp.frequency.value = 860;
   const bodyGain = ctx.createGain();
   bodyGain.gain.setValueAtTime(0.0001, when);
-  bodyGain.gain.exponentialRampToValueAtTime(0.68 * intensity, when + 0.0015);
-  bodyGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.015);
-  bodySrc.connect(bodyBp).connect(bodyGain).connect(dest);
+  bodyGain.gain.exponentialRampToValueAtTime(0.75 * intensity, when + 0.002);
+  bodyGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.019);
+  bodySrc.connect(bodyBp).connect(caseLp).connect(bodyGain).connect(dest);
   bodySrc.start(when);
-
-  // 3. Clique crispo da cabeca de leitura/agulha cruzando os cilindros (1.3kHz-2.5kHz)
-  const tickSrc = ctx.createBufferSource();
-  tickSrc.buffer = createWhiteNoise(ctx, 0.011);
-  const tickBp = ctx.createBiquadFilter();
-  tickBp.type = "bandpass";
-  tickBp.frequency.value = 1350 + Math.random() * 1150;
-  tickBp.Q.value = 2.4;
-  const tickLp = ctx.createBiquadFilter();
-  tickLp.type = "lowpass";
-  tickLp.frequency.value = 2900;
-  const tickGain = ctx.createGain();
-  tickGain.gain.setValueAtTime(0.0001, when);
-  tickGain.gain.exponentialRampToValueAtTime(0.36 * intensity, when + 0.001);
-  tickGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.009);
-  tickSrc.connect(tickBp).connect(tickLp).connect(tickGain).connect(dest);
-  tickSrc.start(when);
 }
 
 /**

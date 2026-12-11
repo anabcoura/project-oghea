@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   createBootAudio,
   playDegauss,
-  playHddClick,
   playPostBeep,
 } from "../../utils/bootSounds";
 import {
@@ -117,16 +116,6 @@ export function BootScreen({ onPowerOn, onComplete }: BootScreenProps) {
       timers.push(window.setTimeout(fn, ms));
     };
 
-    // Rajadas irregulares de leitura do HD.
-    const chatter = (from: number, to: number) => {
-      if (!audio) return;
-      let t = from;
-      while (t < to) {
-        later(t, () => playHddClick(audio));
-        t += 45 + Math.random() * (Math.random() < 0.25 ? 420 : 110);
-      }
-    };
-
     const teardown = () => {
       timers.forEach((id) => window.clearTimeout(id));
       intervals.forEach((id) => window.clearInterval(id));
@@ -159,15 +148,12 @@ export function BootScreen({ onPowerOn, onComplete }: BootScreenProps) {
         intervals.push(id);
       });
     });
-    chatter(biosStart + 3550, biosStart + 5000);
-    chatter(biosStart + 5650, biosStart + BIOS_MS);
 
     const blankStart = biosStart + BIOS_MS;
     later(blankStart, () => setPhase("blank"));
 
     const ogosStart = blankStart + BLANK_MS;
     later(ogosStart, () => setPhase("ogos"));
-    chatter(ogosStart + 300, ogosStart + OGOS_MS - 400);
 
     const fadeStart = ogosStart + OGOS_MS;
     later(fadeStart, () => setPhase("fadeout"));

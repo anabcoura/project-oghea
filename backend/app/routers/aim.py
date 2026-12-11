@@ -16,6 +16,11 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal, get_db
+from app.core.screen_names import (
+    normalize_screen_name,
+    sanitize_master_screen_name,
+    validate_player_screen_name,
+)
 from app.core.security import (
     COOKIE_NAME,
     decode_session_token,
@@ -523,13 +528,15 @@ async def aim_sign_in(
         window_seconds=60,
         subject=session.discordId,
     )
-    normalized = payload.screenName.strip().lower()
+    raw_name = payload.screenName.strip().lower()
+    normalized = normalize_screen_name(payload.screenName)
     contacts = db.query(AimContact).filter(AimContact.is_npc.is_(False)).all()
     found = next(
         (
             c
             for c in contacts
-            if c.screen_name.lower() == normalized or c.name.lower() == normalized
+            if c.screen_name.lower() in {raw_name, normalized}
+            or c.name.lower() == raw_name
         ),
         None,
     )
@@ -603,12 +610,9 @@ async def aim_register(
             error="Este personagem ja possui uma conta AIM.",
         )
 
-    clean_sn = payload.screenName.strip().replace(" ", "_")
-    if len(clean_sn) < 3:
-        return AimSignInResponse(
-            ok=False,
-            error="Escolha um Screen Name com pelo menos 3 caracteres.",
-        )
+    clean_sn, screen_name_error = validate_player_screen_name(payload.screenName)
+    if screen_name_error:
+        return AimSignInResponse(ok=False, error=screen_name_error)
 
     exists = (
         db.query(AimContact)
@@ -960,7 +964,7 @@ async def aim_create_npc(
         window_seconds=60,
         subject=master.discordId,
     )
-    clean_sn = payload.screenName.strip().replace(" ", "_")
+    clean_sn = sanitize_master_screen_name(payload.screenName)
     if len(clean_sn) < 3:
         return AimSignInResponse(
             ok=False,

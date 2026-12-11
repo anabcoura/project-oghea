@@ -9,6 +9,15 @@ import { useWindowStore } from "../../stores/useWindowStore";
 import { FEATURES } from "../../config/features";
 import { XpSelect } from "../../components/common/XpSelect";
 import { AvatarPicker } from "../../components/common/AvatarPicker";
+import {
+  buildSuggestedScreenName,
+  normalizeScreenName,
+  normalizeScreenNameInput,
+  sanitizeMasterScreenName,
+  SCREEN_NAME_MAX_LENGTH,
+  SCREEN_NAME_MIN_LENGTH,
+  validatePlayerScreenName,
+} from "../../utils/screenName";
 import "./AolMessenger.css";
 
 const RETRO_FONTS = [
@@ -290,12 +299,18 @@ export function AolMessenger() {
       });
       return;
     }
+    const normalized = normalizeScreenName(signOnScreenName);
+    if (!normalized) {
+      setSignOnError("Digite o seu Screen Name.");
+      return;
+    }
+    setSignOnScreenName(normalized);
     runConnectingAnimation(() => {
       void (async () => {
         try {
           const res = await signInAim(
             currentUser.id,
-            signOnScreenName,
+            normalized,
             signOnPassword
           );
           if (!res.ok && res.error) {
@@ -328,9 +343,7 @@ export function AolMessenger() {
       setRegAiEnabled(true);
       setRegAiPrompt("");
     } else {
-      setRegScreenName(
-        currentUser.name.toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_2004"
-      );
+      setRegScreenName(buildSuggestedScreenName(currentUser.name));
       setRegDisplayName(currentUser.name);
       setRegPassword("");
       setRegAvatar(currentUser.avatar || XP_AVATAR_OPTIONS[0].src);
@@ -353,15 +366,32 @@ export function AolMessenger() {
   };
 
   const handleRegNext = () => {
-    const clean = regScreenName.trim().replace(/\s+/g, "_");
-    if (clean.length < 3) {
-      setRegError("O Screen Name precisa ter pelo menos 3 caracteres.");
-      return;
+    let clean: string;
+    if (isMaster) {
+      clean = sanitizeMasterScreenName(regScreenName);
+      if (clean.length < SCREEN_NAME_MIN_LENGTH) {
+        setRegError(
+          `O Screen Name precisa ter pelo menos ${SCREEN_NAME_MIN_LENGTH} caracteres.`
+        );
+        return;
+      }
+      if (clean.length > 40) {
+        setRegError("O Screen Name do NPC pode ter no maximo 40 caracteres.");
+        return;
+      }
+      if (regDisplayName.trim().length < 2) {
+        setRegError("Digite o Nome de Exibição do NPC (pelo menos 2 caracteres).");
+        return;
+      }
+    } else {
+      const validation = validatePlayerScreenName(regScreenName);
+      if (validation.error) {
+        setRegError(validation.error);
+        return;
+      }
+      clean = validation.normalized;
     }
-    if (isMaster && regDisplayName.trim().length < 2) {
-      setRegError("Digite o Nome de Exibição do NPC (pelo menos 2 caracteres).");
-      return;
-    }
+
     const exists = contacts.some(
       (c) => c.screenName.toLowerCase() === clean.toLowerCase()
     );
@@ -369,6 +399,8 @@ export function AolMessenger() {
       setRegError(`O Screen Name "${clean}" ja existe. Escolha outro.`);
       return;
     }
+
+    setRegScreenName(clean);
     setRegError("");
     setRegStep(2);
   };
@@ -539,8 +571,20 @@ export function AolMessenger() {
                       autoFocus
                       placeholder={isMaster ? "Ex: delegado_mendes04" : "Ex: lucas_oghea04"}
                       value={regScreenName}
-                      onChange={(e) => setRegScreenName(e.target.value)}
+                      maxLength={isMaster ? 40 : SCREEN_NAME_MAX_LENGTH}
+                      onChange={(e) =>
+                        setRegScreenName(
+                          isMaster
+                            ? e.target.value
+                            : normalizeScreenNameInput(e.target.value)
+                        )
+                      }
                     />
+                    <span style={{ fontSize: 10, color: "#555555" }}>
+                      {isMaster
+                        ? "Formato livre para NPCs (3 a 40 caracteres)."
+                        : "3 a 20 caracteres: letras minusculas sem acento, numeros e _ (underline)."}
+                    </span>
                   </div>
 
                   <div style={{ display: "flex", gap: 8 }}>
@@ -806,6 +850,11 @@ export function AolMessenger() {
                     value={signOnScreenName}
                     onChange={(e) => setSignOnScreenName(e.target.value)}
                   />
+                  {!isMaster && (
+                    <span style={{ fontSize: 10, color: "#555555" }}>
+                      Acentos e maiusculas sao convertidos automaticamente.
+                    </span>
+                  )}
                 </div>
 
                 <div className="aim5-form-group">

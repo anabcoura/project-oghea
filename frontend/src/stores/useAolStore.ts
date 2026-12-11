@@ -1,5 +1,10 @@
 import { create } from "zustand";
 import { apiFetch, getWsUrl } from "../services/api";
+import {
+  normalizeScreenName,
+  sanitizeMasterScreenName,
+  validatePlayerScreenName,
+} from "../utils/screenName";
 import { useSessionStore } from "./useSessionStore";
 
 export type AolStatus = "online" | "away" | "offline";
@@ -487,12 +492,14 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       return res;
     }
 
-    const normalized = screenName.trim().toLowerCase();
+    const rawName = screenName.trim().toLowerCase();
+    const normalized = normalizeScreenName(screenName);
     const found = get().contacts.find(
       (c) =>
         !c.isNpc &&
         (c.screenName.toLowerCase() === normalized ||
-          c.name.toLowerCase() === normalized)
+          c.screenName.toLowerCase() === rawName ||
+          c.name.toLowerCase() === rawName)
     );
 
     if (!found) {
@@ -555,13 +562,11 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       return res;
     }
 
-    const cleanScreenName = payload.screenName.trim().replace(/\s+/g, "_");
-    if (cleanScreenName.length < 3) {
-      return {
-        ok: false,
-        error: "Escolha um Screen Name com pelo menos 3 caracteres.",
-      };
+    const validation = validatePlayerScreenName(payload.screenName);
+    if (validation.error) {
+      return { ok: false, error: validation.error };
     }
+    const cleanScreenName = validation.normalized;
 
     const exists = get().contacts.some(
       (c) => c.screenName.toLowerCase() === cleanScreenName.toLowerCase()
@@ -659,7 +664,7 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       return res;
     }
 
-    const cleanScreenName = payload.screenName.trim().replace(/\s+/g, "_");
+    const cleanScreenName = sanitizeMasterScreenName(payload.screenName);
     if (cleanScreenName.length < 3) {
       return {
         ok: false,

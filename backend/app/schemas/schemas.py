@@ -211,7 +211,7 @@ class AimSignInResponse(BaseModel):
 class AimRegisterRequest(BaseModel):
     ownerUserId: str = Field(..., min_length=1, max_length=80)
     name: str = Field(..., min_length=1, max_length=60)
-    screenName: str = Field(..., min_length=3, max_length=40)
+    screenName: str = Field(..., min_length=1, max_length=40)
     password: str = Field(default="", max_length=128)
     avatar: str = Field(default="/xp/avatars/chess.png", max_length=MAX_AVATAR_DATA_URL_LEN)
     location: str = Field(default="Oghea", max_length=120)

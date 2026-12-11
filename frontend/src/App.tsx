@@ -115,6 +115,7 @@ const DEFAULT_DESKTOP_PREFS: DesktopPrefs = {
 function App() {
   const user = useSessionStore((state) => state.currentUser);
   const actingAs = useSessionStore((state) => state.actingAs);
+  const isLoggingOff = useSessionStore((state) => state.isLoggingOff);
   const backendAvailable = useSessionStore((state) => state.backendAvailable);
   const initAuth = useSessionStore((state) => state.initAuth);
   const syncActingAs = useSessionStore((state) => state.syncActingAs);
@@ -140,15 +141,26 @@ function App() {
     return false;
   });
   const [pcPoweredOn, setPcPoweredOn] = useState(false);
+  const [bootWelcomeActive, setBootWelcomeActive] = useState(false);
 
   const handlePowerOn = useCallback(() => {
     setPcPoweredOn(true);
   }, []);
 
   const handleBootComplete = useCallback(() => {
-    playXpStartupSound();
+    setBootWelcomeActive(true);
     setBootDone(true);
+    playXpStartupSound();
   }, []);
+
+  // Mantem a tela "Bem-vindo" por 5 segundos enquanto o som de startup do OgOS XP toca
+  useEffect(() => {
+    if (!bootWelcomeActive) return;
+    const timer = window.setTimeout(() => {
+      setBootWelcomeActive(false);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [bootWelcomeActive]);
 
   // Se voltou do redirect Discord OAuth (bootDone ja true), religa o ambiente sonoro na primeira interacao
   useEffect(() => {
@@ -376,11 +388,15 @@ function App() {
     );
   }
 
-  if (!user) {
+  if (!user || isLoggingOff) {
     return (
       <>
         <PcSoundscape active={pcPoweredOn} />
-        <LoginScreen />
+        <LoginScreen
+          bootWelcome={bootWelcomeActive}
+          loggingOff={isLoggingOff}
+          loggingOffUserName={user?.name}
+        />
         <CrtOverlay />
       </>
     );

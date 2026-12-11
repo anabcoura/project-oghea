@@ -9,11 +9,21 @@ const POWER_CANDIDATES = [
 ] as const;
 
 const STARTUP_CANDIDATES = [
+  "/sounds/windows-xp-startup.mp3",
   "/sounds/startup.mp3",
   "/sounds/startup.wav",
   "/sounds/startup.ogg",
   "/sounds/xp_startup.mp3",
   "/sounds/xp_startup.wav",
+] as const;
+
+const SHUTDOWN_CANDIDATES = [
+  "/sounds/windows-xp-shutdown.mp3",
+  "/sounds/shutdown.mp3",
+  "/sounds/shutdown.wav",
+  "/sounds/shutdown.ogg",
+  "/sounds/xp_shutdown.mp3",
+  "/sounds/xp_shutdown.wav",
 ] as const;
 
 const AMBIENT_CANDIDATES = [
@@ -120,6 +130,7 @@ export async function prefetchPcSoundBytes(): Promise<void> {
   await Promise.all([
     fetchFirstRawBytes("power", POWER_CANDIDATES),
     fetchFirstRawBytes("startup", STARTUP_CANDIDATES),
+    fetchFirstRawBytes("shutdown", SHUTDOWN_CANDIDATES),
     fetchFirstRawBytes("ambient", AMBIENT_CANDIDATES),
   ]);
 }
@@ -130,6 +141,7 @@ export async function preloadPcSounds(): Promise<void> {
   await Promise.all([
     loadFirstAvailable("power", POWER_CANDIDATES, ctx),
     loadFirstAvailable("startup", STARTUP_CANDIDATES, ctx),
+    loadFirstAvailable("shutdown", SHUTDOWN_CANDIDATES, ctx),
     loadFirstAvailable("ambient", AMBIENT_CANDIDATES, ctx),
   ]);
 }
@@ -259,6 +271,10 @@ export function playXpStartupSound(): void {
   const ctx = getSharedContext();
   if (!ctx) return;
 
+  const fileMaster = ctx.createGain();
+  fileMaster.gain.value = prefs.volume * 0.58;
+  fileMaster.connect(ctx.destination);
+
   const master = ctx.createGain();
   master.gain.value = prefs.volume * 0.34;
   master.connect(ctx.destination);
@@ -348,7 +364,7 @@ export function playXpStartupSound(): void {
     if (buf) {
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(master);
+      src.connect(fileMaster);
       src.start();
       return;
     }
@@ -360,10 +376,80 @@ export function playXpStartupSound(): void {
     if (buf) {
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(master);
+      src.connect(fileMaster);
       src.start();
     } else {
       playSynth();
+    }
+  });
+}
+
+/**
+ * 2b. Som de Logoff / Shutdown do OgOS XP (usa /sounds/windows-xp-shutdown.mp3).
+ */
+export function playXpShutdownSound(): void {
+  const prefs = useSoundStore.getState();
+  if (prefs.muted || prefs.volume <= 0) return;
+  const ctx = getSharedContext();
+  if (!ctx) return;
+
+  const fileMaster = ctx.createGain();
+  fileMaster.gain.value = prefs.volume * 0.58;
+  fileMaster.connect(ctx.destination);
+
+  const playSynthFallback = () => {
+    const synthMaster = ctx.createGain();
+    synthMaster.gain.value = prefs.volume * 0.32;
+    synthMaster.connect(ctx.destination);
+
+    const now = ctx.currentTime + 0.03;
+    const notes: [number, number, number, number][] = [
+      [830.61, 0.0, 0.9, 0.34], // Ab5
+      [622.25, 0.24, 0.95, 0.32], // Eb5
+      [466.16, 0.5, 1.1, 0.3], // Bb4
+      [311.13, 0.82, 1.8, 0.36], // Eb4
+      [155.56, 0.82, 1.9, 0.38], // Eb3
+    ];
+    for (const [freq, offset, dur, lvl] of notes) {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t);
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(freq * 3.2, t);
+      lp.frequency.exponentialRampToValueAtTime(freq * 1.2, t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(lvl, t + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g).connect(lp).connect(synthMaster);
+      osc.start(t);
+      osc.stop(t + dur + 0.05);
+    }
+  };
+
+  if (decodedCache.has("shutdown")) {
+    const buf = decodedCache.get("shutdown");
+    if (buf) {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(fileMaster);
+      src.start();
+      return;
+    }
+    playSynthFallback();
+    return;
+  }
+
+  void loadFirstAvailable("shutdown", SHUTDOWN_CANDIDATES, ctx).then((buf) => {
+    if (buf) {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(fileMaster);
+      src.start();
+    } else {
+      playSynthFallback();
     }
   });
 }

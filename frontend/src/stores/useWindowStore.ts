@@ -44,7 +44,7 @@ interface WindowStoreState {
 const INITIAL_WINDOWS: Record<AppWindowId, WindowState> = {
   social: {
     id: "social",
-    title: "OgheaNet - Rede Social & Ficha - Microsoft Internet Explorer",
+    title: "OgheaNet - Rede Social & Ficha - Oghea Explorer",
     icon: "ie6",
     isOpen: false,
     isMinimized: false,

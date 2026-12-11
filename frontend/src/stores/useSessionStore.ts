@@ -93,6 +93,7 @@ interface SessionState {
   discordSession: DiscordSession | null;
   currentUser: UserProfile | null;
   actingAs: UserProfile | null;
+  isLoggingOff: boolean;
   backendAvailable: boolean;
   discordOAuthEnabled: boolean;
   allowDevLogin: boolean;
@@ -103,6 +104,7 @@ interface SessionState {
   signOutDiscord: () => Promise<void>;
   login: (user: UserProfile) => void;
   logoff: () => void;
+  beginLogoff: (durationMs?: number) => void;
   verifyAccountPassword: (accountId: string, password: string) => Promise<boolean>;
   registerPlayerAccount: (
     name: string,
@@ -118,6 +120,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   discordSession: null,
   currentUser: null,
   actingAs: null,
+  isLoggingOff: false,
   backendAvailable: false,
   discordOAuthEnabled: false,
   allowDevLogin: false,
@@ -236,9 +239,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set({
       currentUser: user,
       actingAs: user.role === "master" ? null : user,
+      isLoggingOff: false,
     }),
 
-  logoff: () => set({ currentUser: null, actingAs: null }),
+  logoff: () => set({ currentUser: null, actingAs: null, isLoggingOff: false }),
+
+  beginLogoff: (durationMs = 3400) => {
+    if (get().isLoggingOff) return;
+    set({ isLoggingOff: true });
+    window.setTimeout(() => {
+      set({ currentUser: null, actingAs: null, isLoggingOff: false });
+    }, durationMs);
+  },
 
   verifyAccountPassword: async (accountId, password) => {
     if (get().backendAvailable) {

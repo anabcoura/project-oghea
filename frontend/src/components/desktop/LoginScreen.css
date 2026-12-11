@@ -56,28 +56,63 @@
   text-align: right;
 }
 
+.ogos-login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-bottom: 12px;
+}
+
+.ogos-login-brand.centered {
+  align-items: center;
+  margin-bottom: 14px;
+}
+
 .xp-brand-badge {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
+}
+
+.ogos-brand-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1;
+}
+
+.ogos-brand-vendor {
+  font-size: 14px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.92);
+  letter-spacing: 0.3px;
+  margin-bottom: -2px;
+  text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.ogos-brand-vendor sup {
+  font-size: 9px;
+  margin-left: 1px;
 }
 
 .xp-logo-title {
   font-size: 32px;
   font-weight: normal;
-  margin: 0 0 12px 0;
+  margin: 0;
   text-shadow: 1px 2px 4px rgba(0, 0, 0, 0.35);
 }
 
 .xp-logo-title span {
   font-weight: bold;
-  font-size: 40px;
+  font-size: 42px;
+  letter-spacing: -0.6px;
 }
 
 .xp-logo-title sup {
-  color: #ff6600;
+  color: #ff6a1a;
   font-weight: bold;
-  font-size: 18px;
+  font-size: 20px;
+  text-transform: lowercase;
 }
 
 .xp-welcome-subtitle {
@@ -218,23 +253,64 @@
   margin-top: 2px;
 }
 
-/* Tela de Transição "Bem-vindo" */
+/* Tela de Transição "Bem-vindo" e Logoff OgOS XP */
 .xp-welcome-loading {
   text-align: center;
 }
 
+.ogos-boot-welcome {
+  animation: ogos-welcome-in 0.45s ease-out both;
+}
+
+.ogos-fade-in {
+  animation: ogos-welcome-in 0.32s ease-out both;
+}
+
+@keyframes ogos-welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .xp-welcome-word {
-  font-size: 46px;
+  font-size: 52px;
   font-style: italic;
   font-weight: bold;
-  margin: 0 0 8px 0;
-  text-shadow: 2px 2px 6px rgba(0, 0, 0, 0.45);
+  letter-spacing: 0.4px;
+  margin: 0;
+  text-shadow: 2px 3px 7px rgba(0, 18, 68, 0.6);
+}
+
+.ogos-transition-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: ogos-welcome-in 0.25s ease-out both;
+}
+
+.ogos-logoff-status {
+  font-size: 17px;
+  font-weight: bold;
+  color: #ffffff;
+  margin: 4px 0 6px 0;
+  text-shadow: 1px 2px 4px rgba(0, 18, 68, 0.55);
 }
 
 .xp-loading-sub {
-  font-size: 14px;
+  font-size: 13px;
   color: #dce6ff;
   margin: 0;
+}
+
+.ogos-footer-badge {
+  font-size: 12px;
+  color: #b7cdf9;
+  letter-spacing: 0.2px;
 }
 
 /* Botão do Rodapé: Criar nova conta */

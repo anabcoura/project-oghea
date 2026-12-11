@@ -508,7 +508,7 @@ export function AolMessenger() {
             {isMaster ? (
               <>Modo Mestre: <strong>Cadastro de NPC</strong></>
             ) : (
-              <>Windows XP User: <strong>{currentUser.name}</strong></>
+              <>OgOS XP User: <strong>{currentUser.name}</strong></>
             )}
           </span>
         </nav>

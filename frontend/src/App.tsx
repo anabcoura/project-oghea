@@ -124,31 +124,20 @@ function App() {
   const connectWebSocket = useAolStore((state) => state.connectWebSocket);
 
   const [masterTab, setMasterTab] = useState<"fichas" | "social" | "banco" | "ia">("ia");
-  // Boot completo uma vez por aba (volta do login do Discord nao repete).
-  // Para forcar de novo: abrir aba nova ou acessar com ?boot
+  // Boot sempre roda ao entrar/recarregar a pagina (so pula no retorno imediato do redirect Discord OAuth)
   const [bootDone, setBootDone] = useState(() => {
     if (typeof window === "undefined") return true;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      return true;
-    }
-    if (
-      new URLSearchParams(window.location.search).has("boot") ||
-      window.location.pathname === "/boot"
-    ) {
-      return false;
-    }
     try {
-      return sessionStorage.getItem("oghea_booted_v1") === "1";
+      if (sessionStorage.getItem("oghea_oauth_return") === "1") {
+        sessionStorage.removeItem("oghea_oauth_return");
+        return true;
+      }
     } catch {
-      return false;
+      // storage bloqueado: segue com o boot normal
     }
+    return false;
   });
   const handleBootComplete = useCallback(() => {
-    try {
-      sessionStorage.setItem("oghea_booted_v1", "1");
-    } catch {
-      // storage bloqueado: apenas segue
-    }
     setBootDone(true);
   }, []);
 

@@ -9,7 +9,37 @@ import {
 } from "../../utils/modemSound";
 import "./DialerDialog.css";
 
-const DIAL_DURATION_MS = 9500;
+const DIAL_DURATION_MS = 15000;
+
+/**
+ * Curva nao-linear de discagem (15s):
+ * - 0.0s a 2.2s: sobe de 0% ate 30%
+ * - 2.2s a 5.7s: fica presa em 30%
+ * - 5.7s a 6.45s: dispara rapido de 30% para 70%
+ * - 6.45s a 13.8s: fica um tempao presa em 70% (handshake do modem)
+ * - 13.8s a 15.0s: fecha de 70% ate 100%
+ */
+function computeDialProgress(elapsedMs: number): number {
+  if (elapsedMs <= 0) return 0;
+  if (elapsedMs < 2200) {
+    return Math.round((elapsedMs / 2200) * 30);
+  }
+  if (elapsedMs < 5700) {
+    return 30;
+  }
+  if (elapsedMs < 6450) {
+    const t = (elapsedMs - 5700) / (6450 - 5700);
+    return Math.round(30 + t * 40);
+  }
+  if (elapsedMs < 13800) {
+    return 70;
+  }
+  if (elapsedMs < DIAL_DURATION_MS) {
+    const t = (elapsedMs - 13800) / (DIAL_DURATION_MS - 13800);
+    return Math.min(99, Math.round(70 + t * 30));
+  }
+  return 100;
+}
 
 export function DialerDialog() {
   const currentUser = useSessionStore((state) => state.currentUser);
@@ -36,19 +66,19 @@ export function DialerDialog() {
   useEffect(() => {
     if (status !== "dialing") return;
     const startedAt = Date.now();
-    const interval = window.setInterval(() => {
+    const tick = () => {
       const elapsed = Date.now() - startedAt;
-      const nextProgress = Math.min(
-        100,
-        Math.round((elapsed / DIAL_DURATION_MS) * 100)
-      );
+      const nextProgress = computeDialProgress(elapsed);
       setProgress(nextProgress);
-      if (nextProgress >= 100) {
+      if (elapsed >= DIAL_DURATION_MS) {
         window.clearInterval(interval);
+        setProgress(100);
         setJustConnected(true);
         markConnected();
       }
-    }, 120);
+    };
+    const interval = window.setInterval(tick, 80);
+    tick();
     return () => window.clearInterval(interval);
   }, [status, markConnected]);
 
@@ -96,14 +126,14 @@ export function DialerDialog() {
     status === "connected"
       ? "Conectado a 56.000 bps"
       : status === "dialing"
-        ? progress < 25
+        ? progress < 30
           ? "Discando 0800-OGHEA..."
-          : progress < 50
+          : progress < 70
             ? "Verificando usuário e senha..."
-            : progress < 75
-              ? "Sincronizando o modem..."
+            : progress < 85
+              ? "Sincronizando o modem (V.90)..."
               : progress < 100
-                ? "Negociando o protocolo..."
+                ? "Registrando computador na rede..."
                 : "Conexão estabelecida."
         : "Desconectado";
 

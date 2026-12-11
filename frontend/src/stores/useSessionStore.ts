@@ -168,6 +168,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   startDiscordOAuth: () => {
+    try {
+      sessionStorage.setItem("oghea_oauth_return", "1");
+    } catch {
+      // Ignora storage bloqueado
+    }
     window.location.href = `${API_BASE_URL}/api/auth/discord/login`;
   },
 

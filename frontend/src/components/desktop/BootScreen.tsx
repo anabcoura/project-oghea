@@ -88,7 +88,6 @@ export function BootScreen({ onComplete }: BootScreenProps) {
   const [visibleLines, setVisibleLines] = useState(0);
   const [ramKb, setRamKb] = useState(0);
   const onCompleteRef = useRef(onComplete);
-  const skipRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     onCompleteRef.current = onComplete;
@@ -123,7 +122,6 @@ export function BootScreen({ onComplete }: BootScreenProps) {
     const teardown = () => {
       timers.forEach((id) => window.clearTimeout(id));
       intervals.forEach((id) => window.clearInterval(id));
-      window.removeEventListener("keydown", handleKey);
       stopFan?.();
       if (audio) window.setTimeout(() => audio.close(), 1000);
     };
@@ -133,13 +131,6 @@ export function BootScreen({ onComplete }: BootScreenProps) {
       finished = true;
       teardown();
       onCompleteRef.current();
-    }
-
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        done();
-      }
     }
 
     const biosStart = WARMUP_MS;
@@ -175,11 +166,7 @@ export function BootScreen({ onComplete }: BootScreenProps) {
     later(fadeStart, () => setPhase("fadeout"));
     later(fadeStart + FADE_MS, done);
 
-    skipRef.current = done;
-    window.addEventListener("keydown", handleKey);
-
     return () => {
-      skipRef.current = null;
       if (finished) return;
       finished = true;
       teardown();
@@ -269,7 +256,7 @@ export function BootScreen({ onComplete }: BootScreenProps) {
           </div>
 
           <div className="ogos-bios-foot">
-            <p>Press DEL to enter SETUP, ESC to skip</p>
+            <p>Press DEL to enter SETUP</p>
             <p>12/11/2004-845PE-6A69VPAAC-00</p>
           </div>
         </div>
@@ -312,16 +299,6 @@ export function BootScreen({ onComplete }: BootScreenProps) {
             <span className="ogos-xp-corp">Oghea</span>
           </div>
         </div>
-      )}
-
-      {booting && phase !== "fadeout" && (
-        <button
-          type="button"
-          className="ogos-skip-btn"
-          onClick={() => skipRef.current?.()}
-        >
-          Pular (Esc)
-        </button>
       )}
 
       {booting && <CrtOverlay />}

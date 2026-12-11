@@ -6,6 +6,7 @@ import {
   playPostBeep,
   startFanHum,
 } from "../../utils/bootSounds";
+import { CrtOverlay } from "./CrtOverlay";
 import "./BootScreen.css";
 
 interface BootScreenProps {
@@ -322,6 +323,8 @@ export function BootScreen({ onComplete }: BootScreenProps) {
           Pular (Esc)
         </button>
       )}
+
+      {booting && <CrtOverlay />}
     </div>
   );
 }

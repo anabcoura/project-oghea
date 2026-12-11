@@ -131,7 +131,12 @@ function App() {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       return true;
     }
-    if (new URLSearchParams(window.location.search).has("boot")) return false;
+    if (
+      new URLSearchParams(window.location.search).has("boot") ||
+      window.location.pathname === "/boot"
+    ) {
+      return false;
+    }
     try {
       return sessionStorage.getItem("oghea_booted_v1") === "1";
     } catch {
@@ -350,12 +355,7 @@ function App() {
   }, []);
 
   if (!bootDone) {
-    return (
-      <>
-        <BootScreen onComplete={handleBootComplete} />
-        <CrtOverlay />
-      </>
-    );
+    return <BootScreen onComplete={handleBootComplete} />;
   }
 
   if (!user) {

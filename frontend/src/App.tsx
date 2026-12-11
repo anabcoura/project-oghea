@@ -5,6 +5,7 @@ import { useAolStore } from "./stores/useAolStore";
 import { apiFetch } from "./services/api";
 import { FEATURES } from "./config/features";
 import { LoginScreen } from "./components/desktop/LoginScreen";
+import { BootScreen } from "./components/desktop/BootScreen";
 import { WindowFrame } from "./components/desktop/WindowFrame";
 import { Taskbar } from "./components/desktop/Taskbar";
 import { MasterNpcManager } from "./components/desktop/MasterPanel";
@@ -121,6 +122,11 @@ function App() {
   const connectWebSocket = useAolStore((state) => state.connectWebSocket);
 
   const [masterTab, setMasterTab] = useState<"fichas" | "social" | "banco" | "ia">("ia");
+  const [bootDone, setBootDone] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  );
 
   const connectionStatus = useConnectionStore((state) => state.status);
   const dialerOpen = useConnectionStore((state) => state.dialerOpen);
@@ -321,6 +327,10 @@ function App() {
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+
+  if (!bootDone) {
+    return <BootScreen onComplete={() => setBootDone(true)} />;
+  }
 
   if (!user) {
     return <LoginScreen />;

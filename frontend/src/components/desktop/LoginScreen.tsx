@@ -16,7 +16,35 @@ function DiscordLogoSvg() {
   );
 }
 
-export function LoginScreen() {
+interface LoginScreenProps {
+  bootWelcome?: boolean;
+  loggingOff?: boolean;
+  loggingOffUserName?: string;
+}
+
+function OgosLoginBrand({ centered = false }: { centered?: boolean }) {
+  return (
+    <div className={`ogos-login-brand ${centered ? "centered" : ""}`}>
+      <div className="xp-brand-badge">
+        <XpIcon name="xp-flag" size={centered ? 42 : 48} />
+      </div>
+      <div className="ogos-brand-wordmark">
+        <span className="ogos-brand-vendor">
+          Oghea<sup>®</sup>
+        </span>
+        <h1 className="xp-logo-title">
+          <span>OgOS</span> <sup>xp</sup>
+        </h1>
+      </div>
+    </div>
+  );
+}
+
+export function LoginScreen({
+  bootWelcome = false,
+  loggingOff = false,
+  loggingOffUserName,
+}: LoginScreenProps) {
   const accounts = useSessionStore((state) => state.accounts);
   const discordSession = useSessionStore((state) => state.discordSession);
   const discordOAuthEnabled = useSessionStore((state) => state.discordOAuthEnabled);
@@ -189,6 +217,53 @@ export function LoginScreen() {
   };
 
   // =========================================================================
+  // CAMADA 0A: TELA DE LOGOFF / ENCERRAMENTO DE SESSAO DO OgOS XP
+  // =========================================================================
+  if (loggingOff) {
+    return (
+      <div className="xp-login-screen">
+        <div className="xp-login-topbar" />
+
+        <div className="xp-login-center">
+          <div className="xp-welcome-loading ogos-transition-stage">
+            <OgosLoginBrand centered />
+            <p className="ogos-logoff-status">
+              Salvando suas configurações
+              {loggingOffUserName ? ` (${loggingOffUserName})` : ""}...
+            </p>
+            <p className="xp-loading-sub">Encerrando sessão no OgOS XP...</p>
+          </div>
+        </div>
+
+        <div className="xp-login-bottombar">
+          <span className="ogos-footer-badge">Oghea® OgOS XP Professional</span>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // CAMADA 0B: TELA "BEM-VINDO" DE 5 SEGUNDOS APOS O BOOT (COM SOM DE STARTUP)
+  // =========================================================================
+  if (bootWelcome) {
+    return (
+      <div className="xp-login-screen">
+        <div className="xp-login-topbar" />
+
+        <div className="xp-login-center">
+          <div className="xp-welcome-loading ogos-boot-welcome">
+            <h1 className="xp-welcome-word">Bem-vindo</h1>
+          </div>
+        </div>
+
+        <div className="xp-login-bottombar">
+          <span className="ogos-footer-badge">Oghea® OgOS XP Professional</span>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
   // CAMADA 1: TELA DE AUTENTICACAO VIA DISCORD OAUTH
   // =========================================================================
   if (!discordSession) {
@@ -197,16 +272,11 @@ export function LoginScreen() {
         <div className="xp-login-topbar" />
 
         <div className="xp-login-center">
-          <div className="xp-login-container">
+          <div className="xp-login-container ogos-fade-in">
             <div className="xp-login-left">
-              <div className="xp-brand-badge">
-                <XpIcon name="xp-flag" size={42} />
-              </div>
-              <h1 className="xp-logo-title">
-                Microsoft <span>Windows</span> <sup>XP</sup>
-              </h1>
+              <OgosLoginBrand />
               <p className="xp-welcome-subtitle">
-                Autentique-se com sua conta do Discord para ligar seu computador pessoal
+                Autentique-se com sua conta do Discord para acessar o OgOS XP
               </p>
             </div>
 
@@ -322,20 +392,15 @@ export function LoginScreen() {
       <div className="xp-login-center">
         {loadingUserName ? (
           <div className="xp-welcome-loading">
-            <h1 className="xp-welcome-word">Bem-vindo</h1>
-            <p className="xp-loading-sub">
+            <OgosLoginBrand centered />
+            <p className="ogos-logoff-status">
               Carregando suas configurações pessoais ({loadingUserName})...
             </p>
           </div>
         ) : (
-          <div className="xp-login-container">
+          <div className="xp-login-container ogos-fade-in">
             <div className="xp-login-left">
-              <div className="xp-brand-badge">
-                <XpIcon name="xp-flag" size={42} />
-              </div>
-              <h1 className="xp-logo-title">
-                Microsoft <span>Windows</span> <sup>XP</sup>
-              </h1>
+              <OgosLoginBrand />
               <p className="xp-welcome-subtitle">
                 {myAccounts.length > 0
                   ? "Para começar, clique no seu nome de usuário"
@@ -479,13 +544,13 @@ export function LoginScreen() {
         </div>
       </div>
 
-      {/* Assistente Clássico de Criação de Conta do Windows XP */}
+      {/* Assistente de Criação de Conta do OgOS XP */}
       {wizardOpen && (
         <div className="xp-wizard-overlay">
           <div className="window xp-wizard-window">
             <div className="title-bar">
               <div className="title-bar-text">
-                Assistente para Novas Contas de Usuário - Windows XP
+                Assistente para Novas Contas de Usuário - OgOS XP
               </div>
               <div className="title-bar-controls">
                 <button
@@ -510,8 +575,8 @@ export function LoginScreen() {
                   </strong>
                   <p style={{ margin: "2px 0 0 0", fontSize: 11 }}>
                     {wizardStep === 1
-                      ? "O Windows XP criará uma área de trabalho exclusiva para o seu personagem."
-                      : "Selecione um ícone clássico do Windows XP e defina uma senha (opcional)."}
+                      ? "O OgOS XP criará uma área de trabalho exclusiva para o seu personagem."
+                      : "Selecione um ícone clássico do OgOS XP e defina uma senha (opcional)."}
                   </p>
                 </div>
               </div>
@@ -553,7 +618,7 @@ export function LoginScreen() {
 
                   <div className="xp-wizard-field" style={{ marginTop: 10 }}>
                     <label htmlFor="xp-new-pwd">
-                      <strong>Senha do Windows (opcional):</strong>
+                      <strong>Senha do OgOS (opcional):</strong>
                     </label>
                     <input
                       id="xp-new-pwd"

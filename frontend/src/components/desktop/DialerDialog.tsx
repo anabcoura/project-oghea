@@ -9,7 +9,106 @@ import {
 } from "../../utils/modemSound";
 import "./DialerDialog.css";
 
-const DIAL_DURATION_MS = 4800;
+const DIAL_DURATION_MS = 20000;
+
+interface DialStep {
+  atMs: number;
+  value: number;
+}
+
+interface ActiveDialSession {
+  startedAt: number;
+  schedule: DialStep[];
+  maxProgress: number;
+}
+
+let activeDialSession: ActiveDialSession | null = null;
+
+/**
+ * Gera uma curva aleatoria, organica e estritamente crescente (0% -> 100% sem nunca
+ * voltar para tras nem cair para 0) ao longo dos 20s da discagem.
+ * Cada tentativa de conexao tem pausas, micro-avancos e rajadas em pontos diferentes.
+ */
+function createRandomDialSchedule(durationMs: number): DialStep[] {
+  const rawPoints: { atMs: number; weight: number }[] = [];
+  let t = 140 + Math.random() * 320;
+  let macroBias = 0.45 + Math.random() * 1.65;
+  let stepsUntilBiasShift = 2 + Math.floor(Math.random() * 4);
+
+  while (t < durationMs - 320) {
+    stepsUntilBiasShift -= 1;
+    if (stepsUntilBiasShift <= 0) {
+      macroBias = 0.35 + Math.random() * 1.95;
+      stepsUntilBiasShift = 2 + Math.floor(Math.random() * 5);
+    }
+
+    const roll = Math.random();
+    if (roll < 0.24) {
+      // Pausa irregular de negociacao/handshake (quase parado ou +1 tick minimo)
+      const pauseMs = 850 + Math.random() * 1950;
+      t = Math.min(durationMs - 220, t + pauseMs);
+      rawPoints.push({
+        atMs: t,
+        weight: Math.random() < 0.45 ? 0 : 0.08 * Math.random() * macroBias,
+      });
+    } else if (roll < 0.72) {
+      // Avanco lento e irregular
+      const dt = 170 + Math.random() * 470;
+      t = Math.min(durationMs - 220, t + dt);
+      rawPoints.push({
+        atMs: t,
+        weight: (0.28 + Math.random() * 1.15) * macroBias,
+      });
+    } else {
+      // Pequena rajada rapida dividida em sub-ticks para nao parecer marcada
+      const burstCount = 2 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < burstCount && t < durationMs - 220; i += 1) {
+        const dt = 75 + Math.random() * 145;
+        t = Math.min(durationMs - 220, t + dt);
+        rawPoints.push({
+          atMs: t,
+          weight: (0.65 + Math.random() * 1.55) * macroBias,
+        });
+      }
+    }
+
+    if (t >= durationMs - 240) break;
+  }
+
+  const finishWeight = 0.45 + Math.random() * 1.35;
+  const totalWeight =
+    rawPoints.reduce((acc, pt) => acc + pt.weight, 0) + finishWeight;
+
+  const schedule: DialStep[] = [{ atMs: 0, value: 0 }];
+  let cumulative = 0;
+  let prevValue = 0;
+
+  for (const pt of rawPoints) {
+    cumulative += pt.weight;
+    const rawPct = Math.round((cumulative / totalWeight) * 99);
+    const clamped = Math.min(99, Math.max(prevValue, rawPct));
+    if (clamped > prevValue) {
+      schedule.push({ atMs: Math.round(pt.atMs), value: clamped });
+      prevValue = clamped;
+    }
+  }
+
+  schedule.push({ atMs: durationMs, value: 100 });
+  return schedule;
+}
+
+function sampleDialProgress(schedule: DialStep[], elapsedMs: number): number {
+  if (elapsedMs <= 0) return 0;
+  let current = 0;
+  for (const step of schedule) {
+    if (elapsedMs >= step.atMs) {
+      current = Math.max(current, step.value);
+    } else {
+      break;
+    }
+  }
+  return current;
+}
 
 export function DialerDialog() {
   const currentUser = useSessionStore((state) => state.currentUser);
@@ -25,7 +124,13 @@ export function DialerDialog() {
   const muted = useSoundStore((state) => state.muted);
   const volume = useSoundStore((state) => state.volume);
 
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(() =>
+    status === "connected"
+      ? 100
+      : status === "dialing" && activeDialSession
+        ? activeDialSession.maxProgress
+        : 0
+  );
   const [justConnected, setJustConnected] = useState(false);
   const soundRef = useRef<ModemSoundHandle | null>(null);
 
@@ -34,21 +139,37 @@ export function DialerDialog() {
   }, []);
 
   useEffect(() => {
-    if (status !== "dialing") return;
-    const startedAt = Date.now();
-    const interval = window.setInterval(() => {
-      const elapsed = Date.now() - startedAt;
-      const nextProgress = Math.min(
-        100,
-        Math.round((elapsed / DIAL_DURATION_MS) * 100)
-      );
-      setProgress(nextProgress);
-      if (nextProgress >= 100) {
+    if (status !== "dialing") {
+      activeDialSession = null;
+      return;
+    }
+
+    if (!activeDialSession) {
+      activeDialSession = {
+        startedAt: Date.now(),
+        schedule: createRandomDialSchedule(DIAL_DURATION_MS),
+        maxProgress: 0,
+      };
+    }
+
+    const session = activeDialSession;
+    const tick = () => {
+      const elapsed = Date.now() - session.startedAt;
+      const sampled = sampleDialProgress(session.schedule, elapsed);
+      session.maxProgress = Math.max(session.maxProgress, sampled);
+      setProgress(session.maxProgress);
+
+      if (elapsed >= DIAL_DURATION_MS) {
         window.clearInterval(interval);
+        session.maxProgress = 100;
+        activeDialSession = null;
+        setProgress(100);
         setJustConnected(true);
         markConnected();
       }
-    }, 120);
+    };
+    const interval = window.setInterval(tick, 70);
+    tick();
     return () => window.clearInterval(interval);
   }, [status, markConnected]);
 
@@ -79,6 +200,7 @@ export function DialerDialog() {
   if (!currentUser) return null;
 
   const handleConnect = () => {
+    activeDialSession = null;
     setProgress(0);
     setJustConnected(false);
     startDialing();
@@ -96,14 +218,14 @@ export function DialerDialog() {
     status === "connected"
       ? "Conectado a 56.000 bps"
       : status === "dialing"
-        ? progress < 25
+        ? progress < 22
           ? "Discando 0800-OGHEA..."
-          : progress < 50
-            ? "Verificando usuário e senha..."
-            : progress < 75
-              ? "Sincronizando o modem..."
+          : progress < 55
+            ? "Sincronizando o modem (V.90)..."
+            : progress < 82
+              ? "Verificando usuário e senha..."
               : progress < 100
-                ? "Negociando o protocolo..."
+                ? "Registrando computador na rede..."
                 : "Conexão estabelecida."
         : "Desconectado";
 

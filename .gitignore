@@ -15,3 +15,6 @@ dist/
 # DB e Docker
 *.db
 postgres_data/
+
+# Audio bruto original antes do corte lossless para pc_ambient.mp3
+frontend/public/sounds/ambient sound with windows startup and shut down emily is away.mp3

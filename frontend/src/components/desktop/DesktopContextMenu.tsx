@@ -10,10 +10,12 @@ interface DesktopContextMenuProps {
   autoArrange: boolean;
   alignToGrid: boolean;
   showIcons: boolean;
+  crtEnabled: boolean;
   onSort: (mode: IconSortMode) => void;
   onToggleAutoArrange: () => void;
   onToggleAlignToGrid: () => void;
   onToggleShowIcons: () => void;
+  onToggleCrt: () => void;
   onRefresh: () => void;
   onProperties: () => void;
   onClose: () => void;
@@ -146,6 +148,13 @@ export function DesktopContextMenu(props: DesktopContextMenuProps) {
       ],
     },
     { kind: "separator" },
+    {
+      kind: "item",
+      label: "Efeito Monitor CRT",
+      mnemonic: "C",
+      checked: props.crtEnabled,
+      onClick: () => finish(props.onToggleCrt),
+    },
     {
       kind: "item",
       label: "Propriedades",

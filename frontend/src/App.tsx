@@ -5,6 +5,7 @@ import { useAolStore } from "./stores/useAolStore";
 import { apiFetch } from "./services/api";
 import { FEATURES } from "./config/features";
 import { LoginScreen } from "./components/desktop/LoginScreen";
+import { BootScreen } from "./components/desktop/BootScreen";
 import { WindowFrame } from "./components/desktop/WindowFrame";
 import { Taskbar } from "./components/desktop/Taskbar";
 import { MasterNpcManager } from "./components/desktop/MasterPanel";
@@ -16,7 +17,11 @@ import {
 import { WallpaperProperties } from "./components/desktop/WallpaperProperties";
 import { DialerDialog } from "./components/desktop/DialerDialog";
 import { AimSoundEffects } from "./components/desktop/AimSoundEffects";
+import { CrtOverlay } from "./components/desktop/CrtOverlay";
+import { PcSoundscape } from "./components/desktop/PcSoundscape";
+import { playXpStartupSound } from "./utils/pcSoundscape";
 import { useConnectionStore } from "./stores/useConnectionStore";
+import { useDisplayStore } from "./stores/useDisplayStore";
 import type { AppWindowId } from "./stores/useWindowStore";
 import { AolMessenger } from "./apps/aol-messenger/AolMessenger";
 import "./components/desktop/Desktop.css";
@@ -110,6 +115,7 @@ const DEFAULT_DESKTOP_PREFS: DesktopPrefs = {
 function App() {
   const user = useSessionStore((state) => state.currentUser);
   const actingAs = useSessionStore((state) => state.actingAs);
+  const isLoggingOff = useSessionStore((state) => state.isLoggingOff);
   const backendAvailable = useSessionStore((state) => state.backendAvailable);
   const initAuth = useSessionStore((state) => state.initAuth);
   const syncActingAs = useSessionStore((state) => state.syncActingAs);
@@ -121,9 +127,57 @@ function App() {
   const connectWebSocket = useAolStore((state) => state.connectWebSocket);
 
   const [masterTab, setMasterTab] = useState<"fichas" | "social" | "banco" | "ia">("ia");
+  // Boot sempre roda ao entrar/recarregar a pagina (so pula no retorno imediato do redirect Discord OAuth)
+  const [bootDone, setBootDone] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      if (sessionStorage.getItem("oghea_oauth_return") === "1") {
+        sessionStorage.removeItem("oghea_oauth_return");
+        return true;
+      }
+    } catch {
+      // storage bloqueado: segue com o boot normal
+    }
+    return false;
+  });
+  const [pcPoweredOn, setPcPoweredOn] = useState(false);
+  const [bootWelcomeActive, setBootWelcomeActive] = useState(false);
+
+  const handlePowerOn = useCallback(() => {
+    setPcPoweredOn(true);
+  }, []);
+
+  const handleBootComplete = useCallback(() => {
+    setBootWelcomeActive(true);
+    setBootDone(true);
+    playXpStartupSound();
+  }, []);
+
+  // Mantem a tela "Bem-vindo" por 5 segundos enquanto o som de startup do OgOS XP toca
+  useEffect(() => {
+    if (!bootWelcomeActive) return;
+    const timer = window.setTimeout(() => {
+      setBootWelcomeActive(false);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [bootWelcomeActive]);
+
+  // Se voltou do redirect Discord OAuth (bootDone ja true), religa o ambiente sonoro na primeira interacao
+  useEffect(() => {
+    if (!bootDone || pcPoweredOn) return;
+    const resume = () => setPcPoweredOn(true);
+    window.addEventListener("pointerdown", resume, { once: true });
+    window.addEventListener("keydown", resume, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", resume);
+      window.removeEventListener("keydown", resume);
+    };
+  }, [bootDone, pcPoweredOn]);
 
   const connectionStatus = useConnectionStore((state) => state.status);
   const dialerOpen = useConnectionStore((state) => state.dialerOpen);
+  const crtEnabled = useDisplayStore((state) => state.crtEnabled);
+  const toggleCrt = useDisplayStore((state) => state.toggleCrt);
   const connectionLoginUserId = useRef<string | null>(null);
 
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
@@ -322,8 +376,38 @@ function App() {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  if (!user) {
-    return <LoginScreen />;
+  if (!bootDone) {
+    return (
+      <>
+        <PcSoundscape
+          active={pcPoweredOn}
+          foleyEnabled={false}
+          hddAmbientEnabled={false}
+        />
+        <BootScreen
+          onPowerOn={handlePowerOn}
+          onComplete={handleBootComplete}
+        />
+      </>
+    );
+  }
+
+  if (!user || isLoggingOff) {
+    return (
+      <>
+        <PcSoundscape
+          active={pcPoweredOn}
+          foleyEnabled={!bootWelcomeActive && !isLoggingOff}
+          hddAmbientEnabled
+        />
+        <LoginScreen
+          bootWelcome={bootWelcomeActive}
+          loggingOff={isLoggingOff}
+          loggingOffUserName={user?.name}
+        />
+        <CrtOverlay />
+      </>
+    );
   }
 
   const activeProfileName = actingAs ? actingAs.name : user.name;
@@ -486,15 +570,17 @@ function App() {
   };
 
   return (
-    <div
-      className="xp-desktop"
-      style={
-        wallpaper
-          ? { backgroundImage: `url("${wallpaper}")` }
-          : undefined
-      }
-      onContextMenu={handleDesktopContextMenu}
-    >
+    <>
+      <PcSoundscape active={pcPoweredOn} foleyEnabled hddAmbientEnabled />
+      <div
+        className="xp-desktop"
+        style={
+          wallpaper
+            ? { backgroundImage: `url("${wallpaper}")` }
+            : undefined
+        }
+        onContextMenu={handleDesktopContextMenu}
+      >
       {/* 1. Ícones da Área de Trabalho (42px) */}
       {showIcons && !refreshing && (
         <div className="xp-desktop-icons">
@@ -703,12 +789,14 @@ function App() {
           autoArrange={autoArrange}
           alignToGrid={alignToGrid}
           showIcons={showIcons}
+          crtEnabled={crtEnabled}
           onSort={(mode) => updateDesktopPrefs({ sortMode: mode })}
           onToggleAutoArrange={handleToggleAutoArrange}
           onToggleAlignToGrid={handleToggleAlignToGrid}
           onToggleShowIcons={() =>
             updateDesktopPrefs({ showIcons: !showIcons })
           }
+          onToggleCrt={toggleCrt}
           onRefresh={handleRefreshDesktop}
           onProperties={() => setPropsOpen(true)}
           onClose={closeCtxMenu}
@@ -722,7 +810,10 @@ function App() {
           onClose={() => setPropsOpen(false)}
         />
       )}
-    </div>
+
+      <CrtOverlay />
+      </div>
+    </>
   );
 }
 

@@ -7,9 +7,11 @@ import { useAolStore } from "../../stores/useAolStore";
 import { type AppWindowId, useWindowStore } from "../../stores/useWindowStore";
 import { FEATURES } from "../../config/features";
 import { useConnectionStore } from "../../stores/useConnectionStore";
+import { useDisplayStore } from "../../stores/useDisplayStore";
 import { VolumeControl } from "./VolumeControl";
 import { XpIcon } from "./XpIcons";
 import { XpSelect } from "../common/XpSelect";
+import { playXpShutdownSound } from "../../utils/pcSoundscape";
 
 export function Taskbar() {
   const [startOpen, setStartOpen] = useState(false);
@@ -22,12 +24,14 @@ export function Taskbar() {
 
   const currentUser = useSessionStore((state) => state.currentUser);
   const actingAs = useSessionStore((state) => state.actingAs);
-  const logoff = useSessionStore((state) => state.logoff);
+  const beginLogoff = useSessionStore((state) => state.beginLogoff);
   const switchPersona = useSessionStore((state) => state.switchPersona);
   const contacts = useAolStore((state) => state.contacts);
 
   const connectionStatus = useConnectionStore((state) => state.status);
   const openDialer = useConnectionStore((state) => state.openDialer);
+  const crtEnabled = useDisplayStore((state) => state.crtEnabled);
+  const toggleCrt = useDisplayStore((state) => state.toggleCrt);
 
   const windows = useWindowStore((state) => state.windows);
   const activeWindowId = useWindowStore((state) => state.activeWindowId);
@@ -79,8 +83,10 @@ export function Taskbar() {
 
   const handleLogoff = () => {
     setStartOpen(false);
+    useConnectionStore.getState().cancelDialing();
     resetWindows();
-    logoff();
+    playXpShutdownSound();
+    beginLogoff(3400);
   };
 
   return (
@@ -242,6 +248,19 @@ export function Taskbar() {
             </div>
           )}
           <VolumeControl />
+          <button
+            type="button"
+            className="xp-tray-button"
+            title={
+              crtEnabled
+                ? "Efeito Monitor CRT ativado — clique para desativar"
+                : "Efeito Monitor CRT desativado — clique para ativar"
+            }
+            onClick={toggleCrt}
+            style={{ opacity: crtEnabled ? 1 : 0.6 }}
+          >
+            <XpIcon name="master" size={14} />
+          </button>
           <button
             type="button"
             className={`xp-tray-button xp-tray-connection ${connectionStatus}`}

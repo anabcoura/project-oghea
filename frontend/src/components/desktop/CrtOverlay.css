@@ -1,0 +1,123 @@
+/* ==========================================================================
+   Efeito de Monitor CRT Antigo (estilo Her Story) — Desativável
+   IMPORTANTE: Usar apenas camadas translúcidas de baixa opacidade + backdrop-filter
+   (mix-blend-mode dentro de position:fixed isolado cria névoa opaca no Chromium!)
+   ========================================================================== */
+
+.ogos-crt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  pointer-events: none;
+  overflow: hidden;
+  backdrop-filter: contrast(1.06) saturate(0.93);
+}
+
+/* Tom frio azulado sutil (5.5% de alpha — preserva o preto profundo e esfria as cores) */
+.ogos-crt-blue-cast {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    rgba(56, 148, 255, 0.055) 0%,
+    rgba(24, 92, 210, 0.085) 75%,
+    rgba(8, 36, 96, 0.12) 100%
+  );
+}
+
+/* Scanlines finas de CRT + subpixels RGB sutis */
+.ogos-crt-scanlines-layer {
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(130, 195, 255, 0.03) 0px,
+      rgba(130, 195, 255, 0.03) 1px,
+      rgba(0, 6, 18, 0.22) 2px,
+      rgba(0, 6, 18, 0.22) 3px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(255, 30, 60, 0.014) 0px,
+      rgba(30, 235, 130, 0.014) 1px,
+      rgba(50, 145, 255, 0.028) 2px
+    );
+  animation: ogos-crt-flicker 6s steps(6, end) infinite;
+}
+
+/* Varredura vertical discreta de refresh do tubo */
+.ogos-crt-sweep {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 14%;
+  top: -16%;
+  background: linear-gradient(
+    to bottom,
+    rgba(90, 170, 255, 0) 0%,
+    rgba(95, 175, 255, 0.04) 50%,
+    rgba(90, 170, 255, 0) 100%
+  );
+  animation: ogos-crt-roll 10s linear infinite;
+}
+
+/* Moldura/vinheta escura nos cantos do tubo curvo + leve halo azul interno */
+.ogos-crt-vignette {
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 110px rgba(0, 5, 16, 0.72),
+    inset 0 0 32px rgba(30, 110, 230, 0.14),
+    inset 0 0 14px rgba(0, 0, 0, 0.88);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0) 62%,
+    rgba(1, 10, 26, 0.42) 100%
+  );
+}
+
+/* Reflexo diagonal suave de lâmpada/ambiente no vidro curvo (marca registrada de Her Story) */
+.ogos-crt-glare {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 55% 32% at 22% 14%,
+      rgba(165, 212, 255, 0.065) 0%,
+      rgba(120, 185, 255, 0.02) 45%,
+      rgba(0, 0, 0, 0) 75%
+    );
+}
+
+@keyframes ogos-crt-flicker {
+  0%,
+  100% {
+    opacity: 0.94;
+  }
+  49% {
+    opacity: 0.97;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  51% {
+    opacity: 0.96;
+  }
+}
+
+@keyframes ogos-crt-roll {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(820%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ogos-crt-scanlines-layer,
+  .ogos-crt-sweep {
+    animation: none;
+  }
+}

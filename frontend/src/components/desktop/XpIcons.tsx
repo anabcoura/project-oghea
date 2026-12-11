@@ -22,6 +22,42 @@ interface XpIconProps {
   size?: number;
 }
 
+function OgosFlagSvg({ size }: { size: number }): React.ReactElement {
+  const uid = React.useId().replace(/:/g, "");
+  return (
+    <svg
+      width={size}
+      height={Math.round(size * 0.82)}
+      viewBox="-4 8 96 76"
+      aria-label="OgOS XP"
+      style={{ display: "block", filter: "drop-shadow(1px 2px 3px rgba(0, 0, 0, 0.35))" }}
+    >
+      <defs>
+        <linearGradient id={`ogf-r-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ff7a45" />
+          <stop offset="100%" stopColor="#e2380f" />
+        </linearGradient>
+        <linearGradient id={`ogf-g-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#a6dc2e" />
+          <stop offset="100%" stopColor="#5f9c00" />
+        </linearGradient>
+        <linearGradient id={`ogf-b-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#4cc0ff" />
+          <stop offset="100%" stopColor="#0074cc" />
+        </linearGradient>
+        <linearGradient id={`ogf-y-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffd94d" />
+          <stop offset="100%" stopColor="#f0a000" />
+        </linearGradient>
+      </defs>
+      <path d="M6 20 C18 12 32 12 44 18 L40 44 C28 38 14 38 2 46 Z" fill={`url(#ogf-r-${uid})`} />
+      <path d="M48 20 C60 26 74 26 88 18 L84 44 C70 52 56 52 44 46 Z" fill={`url(#ogf-g-${uid})`} />
+      <path d="M2 50 C14 42 28 42 40 48 L36 74 C24 68 10 68 -2 76 Z" fill={`url(#ogf-b-${uid})`} />
+      <path d="M44 50 C56 56 70 56 84 48 L80 74 C66 82 52 82 40 76 Z" fill={`url(#ogf-y-${uid})`} />
+    </svg>
+  );
+}
+
 export function XpIcon({ name, size = 32 }: XpIconProps): React.ReactElement {
   const isSmall = size <= 18;
 
@@ -35,7 +71,7 @@ export function XpIcon({ name, size = 32 }: XpIconProps): React.ReactElement {
 
   switch (name) {
     case "xp-flag":
-      return <img src="/xp/icons/windows.png" alt="Windows XP" style={imgStyle} />;
+      return <OgosFlagSvg size={size} />;
 
     case "ie6":
       return (

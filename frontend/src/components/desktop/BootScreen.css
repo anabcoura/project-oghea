@@ -1,0 +1,455 @@
+/* ==========================================================================
+   Inicializacao teatral: botao Power -> CRT aquecendo -> POST/BIOS -> OgOS XP
+   (z-index abaixo do CrtOverlay para o efeito de monitor valer no boot)
+   ========================================================================== */
+
+.ogos-boot-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 99980;
+  background: #000000;
+  color: #ffffff;
+  overflow: hidden;
+  user-select: none;
+}
+
+.ogos-boot-screen p {
+  margin: 0;
+}
+
+/* --- Botao de ligar ----------------------------------------------------- */
+.ogos-power-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: radial-gradient(ellipse at center, #0c0d0f 0%, #000000 70%);
+}
+
+.ogos-boot-screen button.ogos-power-btn {
+  width: 88px;
+  height: 88px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50% !important;
+  border: 2px solid #3b3f45 !important;
+  background: radial-gradient(
+    circle at 35% 30%,
+    #3a3e44 0%,
+    #1d2024 55%,
+    #121417 100%
+  ) !important;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.85),
+    inset 0 2px 3px rgba(255, 255, 255, 0.08),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.6) !important;
+  color: #6b727b;
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    box-shadow 0.2s,
+    transform 0.08s;
+}
+
+.ogos-boot-screen button.ogos-power-btn:hover,
+.ogos-boot-screen button.ogos-power-btn:focus-visible {
+  color: #7dff8a;
+  outline: none;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.85),
+    0 0 22px rgba(80, 255, 120, 0.22),
+    inset 0 2px 3px rgba(255, 255, 255, 0.08),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.6) !important;
+}
+
+.ogos-boot-screen button.ogos-power-btn:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+.ogos-power-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e08e00;
+  box-shadow: 0 0 6px 1px rgba(255, 160, 0, 0.6);
+  animation: ogos-led-standby 2.4s ease-in-out infinite;
+}
+
+@keyframes ogos-led-standby {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.ogos-power-label {
+  font-family: Tahoma, Verdana, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  color: #9aa0a6;
+}
+
+.ogos-power-hint {
+  font-family: Tahoma, Verdana, sans-serif;
+  font-size: 11px;
+  color: #4f555c;
+}
+
+/* --- Monitor CRT aquecendo ---------------------------------------------- */
+.ogos-warmup-stage {
+  position: absolute;
+  inset: 0;
+  background: #000000;
+  animation: ogos-degauss 1.6s linear forwards;
+}
+
+.ogos-warmup-beam {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: scale(0.004, 0.002);
+  background: radial-gradient(
+    ellipse at center,
+    #f4f8ff 0%,
+    #b9c6d6 40%,
+    #4a5664 75%,
+    #10151b 100%
+  );
+  animation: ogos-beam 1.15s 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+@keyframes ogos-beam {
+  0% {
+    opacity: 1;
+    transform: scale(0.004, 0.002);
+    filter: brightness(3);
+  }
+  14% {
+    opacity: 1;
+    transform: scale(1, 0.003);
+    filter: brightness(2.6);
+  }
+  34% {
+    opacity: 0.95;
+    transform: scale(1, 1);
+    filter: brightness(1.5);
+  }
+  60% {
+    opacity: 0.32;
+    transform: scale(1, 1);
+    filter: brightness(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1, 1);
+  }
+}
+
+/* Tremida da imagem durante o degauss */
+@keyframes ogos-degauss {
+  0%,
+  40% {
+    transform: none;
+  }
+  48% {
+    transform: skewX(2deg) scale(1.015, 0.99);
+  }
+  56% {
+    transform: skewX(-1.6deg) scale(0.99, 1.01);
+  }
+  64% {
+    transform: skewX(1deg);
+  }
+  72% {
+    transform: skewX(-0.6deg);
+  }
+  82% {
+    transform: skewX(0.3deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* --- POST / BIOS -------------------------------------------------------- */
+.ogos-bios-stage,
+.ogos-blank-stage {
+  position: absolute;
+  inset: 0;
+  padding: 4vh 4.5vw;
+  background: #000000;
+  font-family: "Perfect DOS VGA 437 Win", "Courier New", monospace;
+  font-size: clamp(13px, 1.55vw, 20px);
+  line-height: 1.3;
+  color: #b8b8b8;
+  text-shadow: 0 0 2px rgba(220, 220, 220, 0.35);
+}
+
+.ogos-bios-stage {
+  display: flex;
+  flex-direction: column;
+}
+
+.ogos-bios-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 2vw;
+}
+
+.ogos-bios-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.1em;
+}
+
+.ogos-bios-logo {
+  width: 3em;
+  height: 2.5em;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 0.3em;
+  background: linear-gradient(135deg, #2b4fd8 0 50%, #d8352b 50% 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 68%, 50% 100%, 0 68%);
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 0.9em;
+  text-shadow: none;
+}
+
+.ogos-bios-energy {
+  border: 2px solid #3fae4a;
+  padding: 0.2em 0.6em;
+  font-size: 0.8em;
+  line-height: 1.15;
+  text-align: center;
+  color: #56d364;
+  text-shadow: 0 0 3px rgba(80, 220, 100, 0.5);
+}
+
+.ogos-bios-lines {
+  flex: 1;
+  margin-top: 1.6em;
+  white-space: pre;
+}
+
+.ogos-bios-lines p {
+  min-height: 1.3em;
+}
+
+.ogos-bios-white {
+  color: #ffffff;
+}
+
+.ogos-bios-foot {
+  white-space: pre;
+}
+
+.ogos-bios-cursor {
+  animation: ogos-blink 0.9s steps(1, end) infinite;
+}
+
+@keyframes ogos-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* --- Tela de carregamento do OgOS XP ------------------------------------ */
+.ogos-xp-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #000000;
+  animation: ogos-xp-in 0.6s ease-out both;
+  transition: opacity 0.75s ease-in;
+}
+
+.ogos-boot-screen.fadeout .ogos-xp-stage {
+  opacity: 0;
+}
+
+@keyframes ogos-xp-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ogos-xp-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transform: translateY(-4vh);
+}
+
+.ogos-xp-flag {
+  width: 96px;
+  height: 78px;
+  flex-shrink: 0;
+}
+
+.ogos-xp-words {
+  display: flex;
+  flex-direction: column;
+  font-family: "Franklin Gothic Medium", "Trebuchet MS", Arial, sans-serif;
+  color: #ffffff;
+}
+
+.ogos-xp-vendor {
+  font-size: 15px;
+  margin: 0 0 -6px 3px;
+}
+
+.ogos-xp-vendor sup {
+  font-size: 8px;
+}
+
+.ogos-xp-main {
+  display: flex;
+  align-items: flex-start;
+}
+
+.ogos-xp-name {
+  font-size: 64px;
+  line-height: 1;
+  letter-spacing: -1px;
+}
+
+.ogos-xp-xp {
+  margin: 2px 0 0 4px;
+  font-size: 34px;
+  font-style: italic;
+  line-height: 1;
+  color: #ff7b00;
+  background: linear-gradient(#ffa22b, #e84a00);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.ogos-xp-edition {
+  align-self: flex-end;
+  margin: -4px 6px 0 0;
+  font-size: 20px;
+}
+
+/* Barra classica: 3 blocos azuis andando aos trancos */
+.ogos-xp-bar {
+  position: relative;
+  width: 156px;
+  height: 18px;
+  margin-top: 9vh;
+  border: 2px solid #b3b3b3;
+  border-radius: 4px;
+  background: #000000;
+  overflow: hidden;
+}
+
+.ogos-xp-bar-run {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  display: flex;
+  gap: 2px;
+  transform: translateX(-34px);
+  animation: ogos-xp-run 2.3s steps(30, end) infinite;
+}
+
+.ogos-xp-bar-run span {
+  width: 10px;
+  height: 100%;
+  border-radius: 1px;
+  background: linear-gradient(
+    to bottom,
+    #2a46c9 0%,
+    #6f99ff 40%,
+    #8db0ff 55%,
+    #2a46c9 100%
+  );
+}
+
+@keyframes ogos-xp-run {
+  from {
+    transform: translateX(-34px);
+  }
+  to {
+    transform: translateX(156px);
+  }
+}
+
+.ogos-xp-foot {
+  position: absolute;
+  left: 4vw;
+  right: 4vw;
+  bottom: 3.5vh;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+.ogos-xp-copy {
+  font-family: Tahoma, Verdana, sans-serif;
+  font-size: 12px;
+  color: #ffffff;
+}
+
+.ogos-xp-corp {
+  font-family: "Franklin Gothic Medium", "Trebuchet MS", Arial, sans-serif;
+  font-size: 22px;
+  font-style: italic;
+  font-weight: bold;
+  letter-spacing: -0.5px;
+  color: #ffffff;
+}
+
+/* --- Pular -------------------------------------------------------------- */
+.ogos-boot-screen button.ogos-skip-btn {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 2;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 3px 8px !important;
+  background: transparent !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 2px !important;
+  box-shadow: none !important;
+  font-family: Tahoma, Verdana, sans-serif;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+}
+
+.ogos-boot-screen button.ogos-skip-btn:hover {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.5) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ogos-warmup-stage,
+  .ogos-warmup-beam,
+  .ogos-xp-bar-run,
+  .ogos-power-led {
+    animation: none;
+  }
+}

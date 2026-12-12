@@ -6,6 +6,21 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 
+class DiscordProfile(Base):
+    """Latest known Discord identity (username & avatar) synced on every OAuth login."""
+
+    __tablename__ = "discord_profiles"
+
+    discord_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    discord_username: Mapped[str] = mapped_column(String(80), index=True)
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
 class XpAccount(Base):
     """Windows XP local account owned by an authenticated Discord user."""
 

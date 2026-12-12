@@ -208,6 +208,10 @@ class AimSignInResponse(BaseModel):
     contact: AolContactSchema | None = None
 
 
+class AimSignOutRequest(BaseModel):
+    contactId: str | None = Field(default=None, max_length=80)
+
+
 class AimRegisterRequest(BaseModel):
     ownerUserId: str = Field(..., min_length=1, max_length=80)
     name: str = Field(..., min_length=1, max_length=60)

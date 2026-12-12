@@ -10,12 +10,17 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
+    COOKIE_NAME,
     clear_session_cookie,
     create_session_token,
+    decode_session_token,
     enforce_rate_limit,
     get_current_session,
+    resolve_role,
     set_session_cookie,
 )
+from app.models.models import DiscordProfile
+from app.routers.aim import sign_out_player_contacts_for_session
 from app.schemas.schemas import AuthConfigSchema, DevLoginRequest, DiscordSessionSchema
 from app.services.seed_service import ensure_master_xp_account
 
@@ -27,20 +32,31 @@ DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
 DISCORD_ME_URL = "https://discord.com/api/users/@me"
 
 
-def resolve_role(discord_id: str, discord_username: str) -> str:
-    """
-    Resolve whether an authenticated Discord account is a Master or Player.
-    In production, Master elevation relies strictly on immutable Discord Snowflake IDs
-    (preventing privilege escalation via Discord username changes).
-    """
-    if discord_id in settings.master_id_set:
-        return "master"
-    if (
-        not settings.is_production
-        and discord_username.strip().lstrip("@").lower() in settings.master_username_set
-    ):
-        return "master"
-    return "player"
+def upsert_discord_profile(
+    db: Session,
+    discord_id: str,
+    discord_username: str,
+    avatar_url: str | None,
+) -> DiscordProfile:
+    """Persist latest Discord handle and avatar so username changes propagate across sessions."""
+    profile = (
+        db.query(DiscordProfile)
+        .filter(DiscordProfile.discord_id == discord_id)
+        .first()
+    )
+    if profile:
+        profile.discord_username = discord_username
+        profile.avatar_url = avatar_url
+    else:
+        profile = DiscordProfile(
+            discord_id=discord_id,
+            discord_username=discord_username,
+            avatar_url=avatar_url,
+        )
+        db.add(profile)
+    db.commit()
+    db.refresh(profile)
+    return profile
 
 
 @router.get("/config", response_model=AuthConfigSchema)
@@ -69,7 +85,6 @@ def discord_login(request: Request) -> RedirectResponse:
             "redirect_uri": settings.DISCORD_REDIRECT_URI,
             "response_type": "code",
             "scope": "identify",
-            "prompt": "consent",
             "state": state,
         }
     )
@@ -141,7 +156,7 @@ async def discord_callback(
 
     discord_user = me_resp.json()
     discord_id = str(discord_user["id"])
-    discord_username = str(discord_user.get("username", "jogador"))
+    discord_username = str(discord_user.get("username", "jogador")).strip() or "jogador"
     avatar_hash = discord_user.get("avatar")
     avatar_url = (
         f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar_hash}.png"
@@ -149,6 +164,7 @@ async def discord_callback(
         else None
     )
 
+    upsert_discord_profile(db, discord_id, discord_username, avatar_url)
     role = resolve_role(discord_id, discord_username)
     if role == "master":
         ensure_master_xp_account(db, discord_id, discord_username, avatar_url)
@@ -193,6 +209,7 @@ def dev_login(
         )
 
     discord_id = f"discord-{clean}"
+    upsert_discord_profile(db, discord_id, clean, None)
     role = resolve_role(discord_id, clean)
     if role == "master":
         ensure_master_xp_account(db, discord_id, clean)
@@ -209,14 +226,49 @@ def dev_login(
 
 @router.get("/me", response_model=DiscordSessionSchema)
 def get_me(
+    request: Request,
+    response: Response,
     session: DiscordSessionSchema = Depends(get_current_session),
+    db: Session = Depends(get_db),
 ) -> DiscordSessionSchema:
-    """Return the currently authenticated Discord session from cookie."""
+    """Return the authenticated Discord session and keep Master XP account & cookie synced."""
+    if session.role == "master":
+        ensure_master_xp_account(
+            db,
+            session.discordId,
+            session.discordUsername,
+            session.avatarUrl,
+        )
+
+    # Refresh cookie transparently if DiscordProfile had a newer username/avatar than the browser cookie
+    if request.cookies.get("oghea_session"):
+        refreshed = create_session_token(
+            session.discordId,
+            session.discordUsername,
+            session.role,
+            session.avatarUrl,
+        )
+        set_session_cookie(response, refreshed)
+
     return session
 
 
 @router.post("/logout")
-def logout(response: Response) -> dict[str, bool]:
-    """Clear the Discord session cookie."""
+def logout(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    """Mark any active player AIM contacts offline and clear the Discord session cookie."""
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header.removeprefix("Bearer ").strip()
+    if token:
+        session = decode_session_token(token)
+        if session:
+            sign_out_player_contacts_for_session(db, session)
+
     clear_session_cookie(response)
     return {"ok": True}

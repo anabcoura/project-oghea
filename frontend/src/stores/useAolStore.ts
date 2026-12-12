@@ -5,6 +5,7 @@ import {
   sanitizeMasterScreenName,
   validatePlayerScreenName,
 } from "../utils/screenName";
+import { useConnectionStore } from "./useConnectionStore";
 import { useSessionStore } from "./useSessionStore";
 
 export type AolStatus = "online" | "away" | "offline";
@@ -122,6 +123,8 @@ interface AolStoreState {
   setNpcWizardOpen: (open: boolean) => void;
   syncFromBackend: () => Promise<void>;
   connectWebSocket: () => void;
+  disconnectWebSocket: () => void;
+  resetForLogout: () => void;
   selectBuddy: (buddyId: string) => void;
   signInAim: (
     xpUserId: string,
@@ -129,6 +132,7 @@ interface AolStoreState {
     password: string
   ) => Promise<{ ok: boolean; error?: string; contact?: AolContact }>;
   signOutAim: (xpUserId: string) => void;
+  signOutAllAim: () => void;
   registerAimAccount: (
     payload: RegisterAimPayload
   ) => Promise<{ ok: boolean; error?: string; contact?: AolContact }>;
@@ -390,6 +394,62 @@ function syncSessionProfile(saved: AolContact) {
 
 let activeWs: WebSocket | null = null;
 let reconnectTimer: number | null = null;
+let presenceHeartbeatTimer: number | null = null;
+let intentionalWsClose = false;
+
+function sendWsPresenceFrame(contactId: string, active: boolean): void {
+  if (!activeWs || activeWs.readyState !== WebSocket.OPEN) return;
+  try {
+    activeWs.send(
+      JSON.stringify({
+        type: "AIM_PRESENCE",
+        contactId,
+        active,
+      })
+    );
+  } catch {
+    // Socket fechando; o backend limpa no disconnect
+  }
+}
+
+function getActiveSignedInPlayerContactIds(
+  signedMap: Record<string, string | null>
+): string[] {
+  const session = useSessionStore.getState();
+  if (session.currentUser?.role === "master") return [];
+  const ids = Object.values(signedMap).filter((v): v is string => Boolean(v));
+  return Array.from(new Set(ids));
+}
+
+function stopPresenceHeartbeat(): void {
+  if (presenceHeartbeatTimer !== null && typeof window !== "undefined") {
+    window.clearInterval(presenceHeartbeatTimer);
+    presenceHeartbeatTimer = null;
+  }
+}
+
+function startPresenceHeartbeat(getStore: () => AolStoreState): void {
+  stopPresenceHeartbeat();
+  if (typeof window === "undefined") return;
+  presenceHeartbeatTimer = window.setInterval(() => {
+    if (!activeWs || activeWs.readyState !== WebSocket.OPEN) return;
+    const activeIds = getActiveSignedInPlayerContactIds(
+      getStore().signedInContactByXpUser
+    );
+    if (activeIds.length === 0) {
+      try {
+        activeWs.send(JSON.stringify({ type: "PING" }));
+      } catch {
+        // Ignora falha de envio
+      }
+      return;
+    }
+    if (useConnectionStore.getState().status !== "connected") return;
+    for (const cid of activeIds) {
+      sendWsPresenceFrame(cid, true);
+    }
+  }, 20_000);
+}
 
 export const useAolStore = create<AolStoreState>((set, get) => ({
   contacts: loadSavedContacts(),
@@ -425,8 +485,21 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       return;
     }
 
+    intentionalWsClose = false;
     const ws = new WebSocket(getWsUrl("/ws/aim"));
     activeWs = ws;
+
+    ws.onopen = () => {
+      if (activeWs !== ws) return;
+      startPresenceHeartbeat(get);
+      if (useConnectionStore.getState().status === "connected") {
+        for (const cid of getActiveSignedInPlayerContactIds(
+          get().signedInContactByXpUser
+        )) {
+          sendWsPresenceFrame(cid, true);
+        }
+      }
+    };
 
     ws.onmessage = (event) => {
       try {
@@ -450,14 +523,53 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
     };
 
     ws.onclose = () => {
-      activeWs = null;
-      if (isBackendMode() && useSessionStore.getState().currentUser) {
+      if (activeWs === ws) {
+        activeWs = null;
+      }
+      stopPresenceHeartbeat();
+      if (
+        !intentionalWsClose &&
+        isBackendMode() &&
+        useSessionStore.getState().currentUser
+      ) {
         if (reconnectTimer) window.clearTimeout(reconnectTimer);
         reconnectTimer = window.setTimeout(() => {
           useAolStore.getState().connectWebSocket();
         }, 2500);
       }
     };
+  },
+
+  disconnectWebSocket: () => {
+    intentionalWsClose = true;
+    stopPresenceHeartbeat();
+    if (reconnectTimer && typeof window !== "undefined") {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (activeWs) {
+      const ws = activeWs;
+      activeWs = null;
+      try {
+        ws.close(1000);
+      } catch {
+        // Ignora socket ja encerrado
+      }
+    }
+  },
+
+  resetForLogout: () => {
+    get().signOutAllAim();
+    get().disconnectWebSocket();
+    set({
+      contacts: isBackendMode() || import.meta.env.PROD ? [] : loadSavedContacts(),
+      messages: isBackendMode() || import.meta.env.PROD ? [] : loadSavedMessages(),
+      selectedBuddyId: "",
+      typingByContactId: {},
+      unreadByContactId: {},
+      signedInContactByXpUser: {},
+      npcWizardOpen: false,
+    });
   },
 
   selectBuddy: (buddyId) =>
@@ -481,12 +593,14 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       });
 
       if (res.ok && res.contact) {
+        const signedId = res.contact.id;
         set((state) => ({
           signedInContactByXpUser: {
             ...state.signedInContactByXpUser,
-            [xpUserId]: res.contact!.id,
+            [xpUserId]: signedId,
           },
         }));
+        sendWsPresenceFrame(signedId, true);
         await get().syncFromBackend();
       }
       return res;
@@ -530,13 +644,69 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
     return { ok: true, contact: found };
   },
 
-  signOutAim: (xpUserId) =>
+  signOutAim: (xpUserId) => {
+    const contactId = get().signedInContactByXpUser[xpUserId];
+    const nextContacts: AolContact[] = contactId
+      ? get().contacts.map((c) =>
+          c.id === contactId && !c.isNpc ? { ...c, status: "offline" } : c
+        )
+      : get().contacts;
+
     set((state) => ({
+      contacts: nextContacts,
       signedInContactByXpUser: {
         ...state.signedInContactByXpUser,
         [xpUserId]: null,
       },
-    })),
+    }));
+
+    if (contactId) {
+      if (isBackendMode()) {
+        sendWsPresenceFrame(contactId, false);
+        void apiFetch<{ ok: boolean }>("/api/aim/sign-out", {
+          method: "POST",
+          body: JSON.stringify({ contactId }),
+          keepalive: true,
+        }).catch(() => undefined);
+      } else {
+        saveAndBroadcastState(get().messages, nextContacts);
+      }
+    }
+  },
+
+  signOutAllAim: () => {
+    const activeIds = getActiveSignedInPlayerContactIds(
+      get().signedInContactByXpUser
+    );
+    if (activeIds.length === 0 && Object.keys(get().signedInContactByXpUser).length === 0) {
+      return;
+    }
+
+    const activeSet = new Set(activeIds);
+    const nextContacts: AolContact[] = get().contacts.map((c) =>
+      activeSet.has(c.id) && !c.isNpc ? { ...c, status: "offline" } : c
+    );
+
+    set({
+      contacts: nextContacts,
+      signedInContactByXpUser: {},
+    });
+
+    if (isBackendMode()) {
+      for (const cid of activeIds) {
+        sendWsPresenceFrame(cid, false);
+      }
+      if (activeIds.length > 0 && useSessionStore.getState().discordSession) {
+        void apiFetch<{ ok: boolean }>("/api/aim/sign-out", {
+          method: "POST",
+          body: JSON.stringify({ contactId: null }),
+          keepalive: true,
+        }).catch(() => undefined);
+      }
+    } else if (activeIds.length > 0) {
+      saveAndBroadcastState(get().messages, nextContacts);
+    }
+  },
 
   registerAimAccount: async (payload) => {
     if (isBackendMode()) {
@@ -550,13 +720,15 @@ export const useAolStore = create<AolStoreState>((set, get) => ({
       });
 
       if (res.ok && res.contact) {
+        const signedId = res.contact.id;
         set((state) => ({
           signedInContactByXpUser: {
             ...state.signedInContactByXpUser,
-            [payload.ownerUserId]: res.contact!.id,
+            [payload.ownerUserId]: signedId,
           },
           selectedBuddyId: res.contact!.buddyIds[0] || "",
         }));
+        sendWsPresenceFrame(signedId, true);
         await get().syncFromBackend();
       }
       return res;
@@ -1300,5 +1472,40 @@ if (typeof window !== "undefined") {
         // Ignora JSON invalido
       }
     }
+  });
+
+  window.addEventListener("pagehide", () => {
+    if (!isBackendMode()) return;
+    const activeIds = getActiveSignedInPlayerContactIds(
+      useAolStore.getState().signedInContactByXpUser
+    );
+    for (const cid of activeIds) {
+      sendWsPresenceFrame(cid, false);
+    }
+  });
+
+  let prevDiscordId = useSessionStore.getState().discordSession?.discordId ?? null;
+  let prevXpUserId = useSessionStore.getState().currentUser?.id ?? null;
+  useSessionStore.subscribe((state) => {
+    const nextDiscordId = state.discordSession?.discordId ?? null;
+    const nextXpUserId = state.currentUser?.id ?? null;
+
+    if (prevDiscordId && !nextDiscordId) {
+      useAolStore.getState().resetForLogout();
+    } else if (prevXpUserId && !nextXpUserId) {
+      useAolStore.getState().signOutAllAim();
+      useAolStore.getState().disconnectWebSocket();
+    }
+
+    prevDiscordId = nextDiscordId;
+    prevXpUserId = nextXpUserId;
+  });
+
+  let prevConnStatus = useConnectionStore.getState().status;
+  useConnectionStore.subscribe((state) => {
+    if (prevConnStatus !== "disconnected" && state.status === "disconnected") {
+      useAolStore.getState().signOutAllAim();
+    }
+    prevConnStatus = state.status;
   });
 }

@@ -530,6 +530,16 @@ export function LoginScreen({
           <span>
             Discord: <strong>@{discordSession.discordUsername}</strong>
           </span>
+          {discordOAuthEnabled && (
+            <button
+              type="button"
+              className="xp-disconnect-btn"
+              title="Ressincronizar nome de usuário e avatar atuais do Discord"
+              onClick={startDiscordOAuth}
+            >
+              Atualizar Discord
+            </button>
+          )}
           <button
             type="button"
             className="xp-disconnect-btn"

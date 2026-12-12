@@ -218,11 +218,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         // Ignora falha de rede ao deslogar
       }
     }
-    if (import.meta.env.PROD && typeof localStorage !== "undefined") {
+    if (typeof localStorage !== "undefined") {
       try {
-        localStorage.removeItem(STORAGE_ACCOUNTS_KEY);
-        localStorage.removeItem("oghea_aol_messages_v1");
-        localStorage.removeItem("oghea_aol_contacts_v7");
+        if (import.meta.env.PROD || get().backendAvailable) {
+          localStorage.removeItem(STORAGE_ACCOUNTS_KEY);
+          localStorage.removeItem("oghea_aol_messages_v1");
+          localStorage.removeItem("oghea_aol_contacts_v1");
+        }
       } catch {
         // Ignora erro de storage bloqueado
       }

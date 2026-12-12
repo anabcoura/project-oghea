@@ -35,7 +35,7 @@ class Base(DeclarativeBase):
     """Base declarative class for all SQLAlchemy ORM models."""
 
 
-PROTECTED_TABLES = ("xp_accounts", "aim_contacts", "aim_messages")
+PROTECTED_TABLES = ("discord_profiles", "xp_accounts", "aim_contacts", "aim_messages")
 
 
 def harden_database_security() -> None:
@@ -106,10 +106,10 @@ def harden_database_security() -> None:
                 DO $$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-                        REVOKE ALL ON TABLE xp_accounts, aim_contacts, aim_messages FROM anon;
+                        REVOKE ALL ON TABLE discord_profiles, xp_accounts, aim_contacts, aim_messages FROM anon;
                     END IF;
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-                        REVOKE ALL ON TABLE xp_accounts, aim_contacts, aim_messages FROM authenticated;
+                        REVOKE ALL ON TABLE discord_profiles, xp_accounts, aim_contacts, aim_messages FROM authenticated;
                     END IF;
                 END
                 $$;

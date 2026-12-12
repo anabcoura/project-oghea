@@ -4,30 +4,63 @@ from app.core.config import settings
 from app.models.models import AimContact, AimMessage, XpAccount
 
 
+DEFAULT_MASTER_AVATAR = "/xp/icons/676(32x32).png"
+
+
+def _is_auto_managed_master_avatar(avatar: str | None) -> bool:
+    if not avatar:
+        return True
+    return avatar == DEFAULT_MASTER_AVATAR or avatar.startswith(
+        "https://cdn.discordapp.com/avatars/"
+    )
+
+
 def ensure_master_xp_account(
     db: Session,
     discord_id: str,
     discord_username: str,
     avatar_url: str | None = None,
 ) -> XpAccount:
-    """Ensure a Master Windows XP account exists for an authorized Master Discord user."""
+    """Ensure a Master OgOS XP account exists and stays in sync with Discord username/avatar changes."""
+    clean_name = discord_username.strip() or "Mestre"
     existing = (
         db.query(XpAccount)
         .filter(XpAccount.owner_discord_id == discord_id, XpAccount.role == "master")
         .first()
     )
-    if existing:
-        return existing
 
-    clean_name = discord_username.strip() or "Mestre"
-    name_taken = db.query(XpAccount).filter(XpAccount.name == clean_name).first()
-    account_name = f"{clean_name}_admin" if name_taken else clean_name
+    name_conflict = (
+        db.query(XpAccount)
+        .filter(
+            XpAccount.name.ilike(clean_name),
+            XpAccount.owner_discord_id != discord_id,
+        )
+        .first()
+    )
+    desired_name = f"{clean_name}_admin" if name_conflict else clean_name
+
+    if existing:
+        changed = False
+        if existing.name != desired_name:
+            existing.name = desired_name
+            changed = True
+        if (
+            avatar_url
+            and _is_auto_managed_master_avatar(existing.avatar)
+            and existing.avatar != avatar_url
+        ):
+            existing.avatar = avatar_url
+            changed = True
+        if changed:
+            db.commit()
+            db.refresh(existing)
+        return existing
 
     account = XpAccount(
         id=f"master-{discord_id}",
         owner_discord_id=discord_id,
-        name=account_name,
-        avatar=avatar_url or "/xp/icons/676(32x32).png",
+        name=desired_name,
+        avatar=avatar_url or DEFAULT_MASTER_AVATAR,
         role="master",
         is_npc=False,
         password="",

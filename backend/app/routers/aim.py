@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 import uuid
 from datetime import datetime, timezone
@@ -42,6 +43,7 @@ from app.schemas.schemas import (
     AimSendMessageRequest,
     AimSignInRequest,
     AimSignInResponse,
+    AimSignOutRequest,
     AimStateResponse,
     AimWarnRequest,
     AolContactSchema,
@@ -57,8 +59,152 @@ from app.services.ws_manager import ws_manager
 router = APIRouter(tags=["aim"])
 
 
+DUMMY_PASSWORD_HASH = hash_password("oghea-timing-guard-placeholder")
+WS_DISCONNECT_GRACE_SEC = 5.0
+PRESENCE_IDLE_TIMEOUT_SEC = 65.0
+_last_msg_by_warned_sender: dict[str, float] = {}
+
+
 def format_time_now() -> str:
     return datetime.now(timezone.utc).strftime("%H:%M:%S")
+
+
+def reset_stale_player_presence(db: Session) -> int:
+    """Reset any persisted 'online'/'away' non-NPC player contacts to 'offline' on server boot."""
+    stale_players = (
+        db.query(AimContact)
+        .filter(
+            AimContact.is_npc.is_(False),
+            AimContact.status != "offline",
+        )
+        .all()
+    )
+    for player in stale_players:
+        player.status = "offline"
+        ws_manager.clear_contact(player.id)
+    if stale_players:
+        db.commit()
+    return len(stale_players)
+
+
+async def sweep_stale_player_presence() -> None:
+    """Mark non-NPC player contacts offline if they have no active WebSocket/heartbeat."""
+    with SessionLocal() as db:
+        online_players = (
+            db.query(AimContact)
+            .filter(
+                AimContact.is_npc.is_(False),
+                AimContact.status != "offline",
+            )
+            .all()
+        )
+        changed = False
+        for player in online_players:
+            if ws_manager.is_contact_stale(
+                player.id, max_idle_seconds=PRESENCE_IDLE_TIMEOUT_SEC
+            ):
+                player.status = "offline"
+                ws_manager.clear_contact(player.id)
+                changed = True
+        if changed:
+            db.commit()
+            await broadcast_state_to_all(db)
+
+
+def sign_out_player_contacts_for_session(
+    db: Session,
+    session: DiscordSessionSchema,
+    contact_id: str | None = None,
+) -> bool:
+    """Immediately transition owned non-NPC AIM contact(s) to offline."""
+    if session.role == "master":
+        return False
+
+    if contact_id:
+        contact = assert_can_act_as(db, session, contact_id)
+        targets = [contact] if not contact.is_npc else []
+    else:
+        owned_ids = get_owned_contact_ids(db, session)
+        if not owned_ids:
+            return False
+        targets = (
+            db.query(AimContact)
+            .filter(
+                AimContact.id.in_(owned_ids),
+                AimContact.is_npc.is_(False),
+            )
+            .all()
+        )
+
+    changed = False
+    for target in targets:
+        ws_manager.clear_contact(target.id)
+        if target.status != "offline":
+            target.status = "offline"
+            changed = True
+
+    if changed:
+        db.commit()
+        schedule_state_broadcast()
+    return changed
+
+
+async def _delayed_ws_disconnect_cleanup(
+    discord_id: str,
+    orphaned_contact_ids: set[str],
+) -> None:
+    """After a brief reconnect grace window, mark disconnected player AIM contacts offline."""
+    await asyncio.sleep(WS_DISCONNECT_GRACE_SEC)
+    with SessionLocal() as db:
+        xp_ids = [
+            row[0]
+            for row in db.query(XpAccount.id)
+            .filter(
+                XpAccount.owner_discord_id == discord_id,
+                XpAccount.role == "player",
+            )
+            .all()
+        ]
+        candidate_ids = set(orphaned_contact_ids)
+        if xp_ids and not ws_manager.has_active_ws_for_discord(discord_id):
+            owned_rows = (
+                db.query(AimContact.id)
+                .filter(
+                    AimContact.is_npc.is_(False),
+                    or_(
+                        AimContact.id.in_(xp_ids),
+                        AimContact.owner_user_id.in_(xp_ids),
+                    ),
+                )
+                .all()
+            )
+            candidate_ids.update(r[0] for r in owned_rows)
+
+        if not candidate_ids:
+            return
+
+        contacts = (
+            db.query(AimContact)
+            .filter(
+                AimContact.id.in_(candidate_ids),
+                AimContact.is_npc.is_(False),
+            )
+            .all()
+        )
+        changed = False
+        for c in contacts:
+            if ws_manager.has_active_ws_for_contact(c.id):
+                continue
+            if ws_manager.has_active_ws_for_discord(discord_id) and c.id not in orphaned_contact_ids:
+                continue
+            ws_manager.clear_contact(c.id)
+            if c.status != "offline":
+                c.status = "offline"
+                changed = True
+
+        if changed:
+            db.commit()
+            await broadcast_state_to_all(db)
 
 
 def contact_to_schema(
@@ -541,12 +687,14 @@ async def aim_sign_in(
         None,
     )
     if not found:
+        verify_password(payload.password, DUMMY_PASSWORD_HASH)
         return AimSignInResponse(
             ok=False,
             error="Screen Name nao encontrado. Clique em 'Get a Screen Name' para criar sua conta no AIM.",
         )
 
     if found.id not in get_owned_contact_ids(db, session):
+        verify_password(payload.password, DUMMY_PASSWORD_HASH)
         return AimSignInResponse(
             ok=False,
             error="Este Screen Name pertence a outra conta.",
@@ -559,6 +707,7 @@ async def aim_sign_in(
         )
 
     found.status = "online"
+    ws_manager.touch_contact(found.id)
     db.commit()
     db.refresh(found)
     schedule_state_broadcast()
@@ -570,6 +719,24 @@ async def aim_sign_in(
             include_owner_fields=True,
         ),
     )
+
+
+@router.post("/api/aim/sign-out")
+async def aim_sign_out(
+    request: Request,
+    payload: AimSignOutRequest,
+    session: DiscordSessionSchema = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    enforce_rate_limit(
+        request,
+        "aim_signout",
+        max_requests=30,
+        window_seconds=60,
+        subject=session.discordId,
+    )
+    sign_out_player_contacts_for_session(db, session, payload.contactId)
+    return {"ok": True}
 
 
 @router.post("/api/aim/register", response_model=AimSignInResponse)
@@ -625,9 +792,15 @@ async def aim_register(
             error=f'O Screen Name "{clean_sn}" ja esta em uso. Escolha outro.',
         )
 
+    allowed_initial_npc_ids = get_public_npc_ids(db) | set(get_starter_npc_ids(db))
+    filtered_requested_buddies = [
+        bid
+        for bid in dict.fromkeys(payload.initialBuddyIds)
+        if bid in allowed_initial_npc_ids
+    ]
     initial_buddies = (
-        list(dict.fromkeys(payload.initialBuddyIds))
-        if len(payload.initialBuddyIds) > 0
+        filtered_requested_buddies
+        if len(filtered_requested_buddies) > 0
         else get_starter_npc_ids(db)
     )
     new_contact = AimContact(
@@ -664,6 +837,7 @@ async def aim_register(
 
     db.commit()
     db.refresh(new_contact)
+    ws_manager.touch_contact(new_contact.id)
     schedule_state_broadcast()
     return AimSignInResponse(
         ok=True,
@@ -673,13 +847,22 @@ async def aim_register(
 
 @router.post("/api/aim/buddies/add", response_model=AimBuddyActionResponse)
 async def aim_add_buddy(
+    request: Request,
     payload: AimBuddyAddRequest,
     session: DiscordSessionSchema = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> AimBuddyActionResponse:
+    enforce_rate_limit(
+        request,
+        "aim_buddy_add",
+        max_requests=20,
+        window_seconds=60,
+        subject=session.discordId,
+    )
     owner = assert_can_act_as(db, session, payload.ownerContactId)
 
     clean = payload.targetScreenName.strip().lower()
+    normalized = normalize_screen_name(payload.targetScreenName)
     if not clean:
         return AimBuddyActionResponse(ok=False, error="Digite um Screen Name valido.")
 
@@ -688,7 +871,8 @@ async def aim_add_buddy(
         (
             c
             for c in all_contacts
-            if c.screen_name.lower() == clean or c.name.lower() == clean
+            if c.screen_name.lower() in {clean, normalized}
+            or (c.is_npc and c.is_public and c.name.lower() == clean)
         ),
         None,
     )
@@ -718,10 +902,18 @@ async def aim_add_buddy(
 
 @router.post("/api/aim/buddies/remove")
 async def aim_remove_buddy(
+    request: Request,
     payload: AimBuddyRemoveRequest,
     session: DiscordSessionSchema = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
+    enforce_rate_limit(
+        request,
+        "aim_buddy_remove",
+        max_requests=30,
+        window_seconds=60,
+        subject=session.discordId,
+    )
     owner = assert_can_act_as(db, session, payload.ownerContactId)
     owner.buddy_ids = [
         bid for bid in (owner.buddy_ids or []) if bid != payload.targetContactId
@@ -734,10 +926,18 @@ async def aim_remove_buddy(
 @router.patch("/api/aim/profile/{contact_id}")
 async def aim_update_profile(
     contact_id: str,
+    request: Request,
     payload: AimProfileUpdateRequest,
     session: DiscordSessionSchema = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> AolContactSchema:
+    enforce_rate_limit(
+        request,
+        "aim_profile_update",
+        max_requests=20,
+        window_seconds=60,
+        subject=session.discordId,
+    )
     contact = assert_can_act_as(db, session, contact_id)
 
     if payload.avatar is not None:
@@ -760,6 +960,11 @@ async def aim_update_profile(
         contact.bio = payload.bio
     if payload.status is not None:
         contact.status = payload.status
+        if not contact.is_npc:
+            if payload.status == "offline":
+                ws_manager.clear_contact(contact.id)
+            else:
+                ws_manager.touch_contact(contact.id)
     if payload.profileStyle is not None:
         contact.profile_style = payload.profileStyle.model_dump()
 
@@ -797,6 +1002,18 @@ async def aim_send_message(
             status_code=429,
             detail="Conta silenciada por Warning Level em 100%.",
         )
+    if sender.warn_level >= 30:
+        required_delay = (sender.warn_level + 14) // 15
+        now_mono = time.monotonic()
+        last_sent = _last_msg_by_warned_sender.get(sender.id, 0.0)
+        if now_mono - last_sent < required_delay:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Rate Limit ativo por Warning Level ({sender.warn_level}%): aguarde {required_delay}s.",
+            )
+        _last_msg_by_warned_sender[sender.id] = now_mono
+    if not sender.is_npc:
+        ws_manager.touch_contact(sender.id)
 
     target = db.query(AimContact).filter(AimContact.id == payload.toId).first()
     if not target:
@@ -857,9 +1074,38 @@ async def aim_warn_contact(
         subject=session.discordId,
     )
     sender = assert_can_act_as(db, session, payload.fromId)
+    if sender.id == payload.targetId:
+        raise HTTPException(
+            status_code=400,
+            detail="Voce nao pode enviar Warn para a propria conta.",
+        )
     target = db.query(AimContact).filter(AimContact.id == payload.targetId).first()
     if not target:
         raise HTTPException(status_code=404, detail="Contato nao encontrado.")
+    if target.status == "offline":
+        raise HTTPException(
+            status_code=400,
+            detail="Nao e possivel enviar Warn para um contato offline.",
+        )
+
+    if session.role != "master":
+        visible_for_sender = set(sender.buddy_ids or []) | get_public_npc_ids(db)
+        has_conv = (
+            db.query(AimMessage.id)
+            .filter(
+                or_(
+                    (AimMessage.from_id == sender.id) & (AimMessage.to_id == target.id),
+                    (AimMessage.from_id == target.id) & (AimMessage.to_id == sender.id),
+                )
+            )
+            .first()
+            is not None
+        )
+        if target.id not in visible_for_sender and not has_conv:
+            raise HTTPException(
+                status_code=403,
+                detail="Voce nao tem permissao para enviar Warn a este contato.",
+            )
 
     if target.id in (sender.blocked_ids or []) or sender.id in (target.blocked_ids or []):
         raise HTTPException(
@@ -1133,9 +1379,17 @@ async def aim_update_npc(
 @router.post("/api/aim/contacts/{contact_id}/toggle-block")
 async def aim_toggle_block(
     contact_id: str,
+    request: Request,
     session: DiscordSessionSchema = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
+    enforce_rate_limit(
+        request,
+        "aim_toggle_block",
+        max_requests=30,
+        window_seconds=60,
+        subject=session.discordId,
+    )
     contact = db.query(AimContact).filter(AimContact.id == contact_id).first()
     if not contact:
         raise HTTPException(status_code=404, detail="Contato nao encontrado.")
@@ -1178,11 +1432,19 @@ async def aim_toggle_block(
 
 @router.delete("/api/aim/messages")
 async def aim_clear_conversation(
+    request: Request,
     userA: str = Query(..., max_length=80),
     userB: str = Query(..., max_length=80),
     session: DiscordSessionSchema = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
+    enforce_rate_limit(
+        request,
+        "aim_clear_msgs",
+        max_requests=15,
+        window_seconds=60,
+        subject=session.discordId,
+    )
     owned_ids = get_owned_contact_ids(db, session)
     actor_ids = owned_ids & {userA, userB}
     if not actor_ids:
@@ -1226,6 +1488,55 @@ async def aim_websocket(websocket: WebSocket) -> None:
     await ws_manager.connect(websocket, session)
     try:
         while True:
-            await websocket.receive_text()
+            raw_text = await websocket.receive_text()
+            if len(raw_text) > 4096:
+                continue
+            try:
+                frame = json.loads(raw_text)
+            except Exception:
+                continue
+            if not isinstance(frame, dict):
+                continue
+
+            msg_type = frame.get("type")
+            if msg_type == "PING":
+                for cid in list(ws_manager.ws_contacts.get(websocket, set())):
+                    ws_manager.touch_contact(cid)
+                await ws_manager.send_json_safe(websocket, {"type": "PONG"})
+            elif msg_type == "AIM_PRESENCE" and session.role != "master":
+                cid = str(frame.get("contactId") or "").strip()
+                active = bool(frame.get("active", True))
+                if not cid or len(cid) > 80:
+                    continue
+                with SessionLocal() as db:
+                    owned_ids = get_owned_contact_ids(db, session)
+                    if cid not in owned_ids:
+                        continue
+                    contact = (
+                        db.query(AimContact)
+                        .filter(
+                            AimContact.id == cid,
+                            AimContact.is_npc.is_(False),
+                        )
+                        .first()
+                    )
+                    if not contact:
+                        continue
+                    if active:
+                        ws_manager.bind_contact(websocket, cid)
+                        if contact.status == "offline":
+                            contact.status = "online"
+                            db.commit()
+                            await broadcast_state_to_all(db)
+                    else:
+                        ws_manager.unbind_contact(websocket, cid)
+                        if not ws_manager.has_active_ws_for_contact(cid) and contact.status != "offline":
+                            contact.status = "offline"
+                            db.commit()
+                            await broadcast_state_to_all(db)
     except WebSocketDisconnect:
-        ws_manager.disconnect(websocket)
+        orphaned = ws_manager.disconnect(websocket)
+        if session.role != "master":
+            asyncio.create_task(
+                _delayed_ws_disconnect_cleanup(session.discordId, orphaned)
+            )
